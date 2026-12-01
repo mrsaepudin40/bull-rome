@@ -108,6 +108,7 @@
   .dot.bull { background: linear-gradient(135deg, #10b981, #6ee7b7); }
   .dot.weth { background: #627eea; }
   .dot.tsol { background: linear-gradient(135deg, #9945FF, #14F195); }
+  .dot.wsol { background: linear-gradient(135deg, #9945FF, #14F195); }
   .dot.tusdc { background: #26a17b; }
   .token-sel-wrap { display: flex; align-items: center; gap: 6px; background: var(--card2); border: 1px solid var(--border); color: var(--text); border-radius: 999px; padding: 7px 12px; font-weight: 700; font-size: 0.95rem; }
   .token-sel-wrap .dot { width: 20px; height: 20px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-size: 0.8rem; flex: none; }
@@ -124,6 +125,11 @@
     background: var(--card2); color: var(--text); font-size: 1.1rem; cursor: pointer; margin: 0; padding: 0;
   }
   .flip-btn:hover { background: var(--accent); }
+  .flip-arrow {
+    width: 42px; height: 42px; border-radius: 12px; border: 3px solid var(--card);
+    background: var(--card2); color: var(--muted); font-size: 1.1rem;
+    display: flex; align-items: center; justify-content: center;
+  }
   .price-line { display: flex; justify-content: space-between; align-items: center; font-size: 0.9rem; color: var(--muted); margin: 14px 2px 0; }
   .price-line .slip { display: flex; align-items: center; gap: 6px; }
   .price-line input { width: 64px; padding: 5px 8px; font-size: 0.9rem; margin: 0; }
@@ -277,8 +283,24 @@
         </div>
         <div id="bridgeFormUsdc">
           <p class="sub">Move test USDC from Ethereum Sepolia to Hadrian via Circle CCTP + the Rome Bridge API. Takes ~15–20 minutes. Need test USDC first? Get 20 from the <a href="https://faucet.circle.com/" target="_blank" rel="noopener">Circle faucet</a> (Sepolia, every 2 hours).</p>
-          <label for="bridgeAmount">Amount (test USDC, Sepolia)</label>
-          <input id="bridgeAmount" type="number" min="0" step="0.01" value="20" placeholder="20">
+          <div class="pay-box">
+            <label>You send</label>
+            <div class="pay-row">
+              <input id="bridgeAmount" type="number" min="0" step="0.01" value="20" placeholder="20">
+              <span class="token-sel-wrap"><span class="dot usdc">$</span><span>USDC · Sepolia</span></span>
+            </div>
+            <div class="pay-meta"><span>Balance: <span id="bridgeUsdcBalance">—</span></span><button id="bridgeUsdcMaxBtn" type="button">MAX</button></div>
+          </div>
+          <div class="flip-row"><span class="flip-arrow">↓</span></div>
+          <div class="pay-box">
+            <label>You receive on Hadrian</label>
+            <div class="pay-row">
+              <input id="bridgeUsdcReceive" type="text" readonly placeholder="0.0" style="color: var(--accent2);">
+              <span class="token-sel-wrap"><span class="dot usdc">$</span><span>USDC</span></span>
+            </div>
+            <div class="pay-meta"><span>Balance: <span id="bridgeUsdcHadrianBalance">—</span></span><span>ETA ~15–20 min · 1:1 via CCTP</span></div>
+          </div>
+          <div class="price-line"><span>Route</span><span>Sepolia → Hadrian · Circle CCTP</span></div>
           <button id="bridgeBtn" class="btn-main" disabled>Bridge to Hadrian</button>
           <ol class="steps" id="bridgeSteps" style="display:none; font-size: 0.9rem; margin: 8px 0 0; padding-left: 18px;">
             <li data-step="quote">Get quote</li>
@@ -291,8 +313,23 @@
         </div>
         <div id="bridgeFormSol" hidden>
           <p class="sub">Move devnet SOL from your Solana wallet to Hadrian via the Rome Solana rail — it lands as wrapped SOL (wSOL) in ~3 seconds. Needs a connected Solana wallet (Phantom/Solflare on devnet).</p>
-          <label for="bridgeSolAmount">Amount (SOL, Solana devnet)</label>
-          <input id="bridgeSolAmount" type="number" min="0" step="0.001" value="0.05" placeholder="0.05">
+          <div class="pay-box">
+            <label>You send</label>
+            <div class="pay-row">
+              <input id="bridgeSolAmount" type="number" min="0" step="0.001" value="0.05" placeholder="0.05">
+              <span class="token-sel-wrap"><span class="dot wsol">◎</span><span>SOL · devnet</span></span>
+            </div>
+            <div class="pay-meta"><span>Balance: <span id="bridgeSolBalance">—</span></span><button id="bridgeSolMaxBtn" type="button">MAX</button></div>
+          </div>
+          <div class="flip-row"><span class="flip-arrow">↓</span></div>
+          <div class="pay-box">
+            <label>You receive on Hadrian</label>
+            <div class="pay-row">
+              <input id="bridgeSolReceive" type="text" readonly placeholder="0.0" style="color: var(--accent2);">
+              <span class="token-sel-wrap"><span class="dot wsol">◎</span><span>wSOL</span></span>
+            </div>
+            <div class="pay-meta"><span>Balance: <span id="bridgeSolHadrianBalance">—</span></span><span>ETA ~3s · 1:1 via Solana rail</span></div>
+          </div>
           <label>Destination on Hadrian</label>
           <label class="radio-line"><input type="radio" name="bridgeSolDest" value="synthetic" checked> Trading wallet (synthetic) — <span class="mono" id="bridgeSolDestSynth">connect a Solana wallet first</span></label>
           <label class="radio-line"><input type="radio" name="bridgeSolDest" value="deployer"> Deployer (for pool seeding) — <span class="mono">0xb8dc…1219</span></label>

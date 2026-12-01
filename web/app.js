@@ -46,6 +46,8 @@
   var recvSym = 'BULL'; // swap "you receive" token (one side is always USDC)
   var lpPoolSym = 'BULL'; // pools view: selected pool token
   var bridgePollTimer = null;
+  var sepoliaUsdcBal = null; // BigInt, 6dp Sepolia USDC balance of the EVM wallet
+  var solLamportsBal = null; // number, lamports in the connected Solana wallet
   var walletBalances = { USDC: null, BULL: null, wETH: null, TSOL: null, TUSDC: null };
 
   // ---------- token registry (all pools are USDC-based) ----------
@@ -175,6 +177,7 @@
     if (!solPubkey || !solConn) return;
     try {
       var lamports = await solConn.getBalance(solPubkey);
+      solLamportsBal = lamports;
       $('solBalSol').textContent = (lamports / 1e9).toLocaleString('en-US', { maximumFractionDigits: 4 }) + ' SOL';
       if (lamports < 10000000) log('connectLog', 'Warning: less than 0.01 SOL in the Solana wallet — the lane needs a little SOL for Solana tx fees. Get devnet SOL from the Solana faucet.', 'warn');
       var mint = new window.RomeSDK.PublicKey(ROME_SOL.usdcMint);
@@ -202,6 +205,7 @@
         catch (e) { walletBalances[POOL_SYMS[j]] = null; }
       }
       updateDirectionUI();
+      refreshBridgeBalances();
     } catch (e) { console.error('refreshSolWallet failed', e); }
   }
 
@@ -438,8 +442,10 @@
       }
       $('balBull').textContent = walletBalances.BULL != null ? fmt(walletBalances.BULL, 4) + ' BULL' : '—';
       var balS = await sepUsdc().balanceOf(account);
+      sepoliaUsdcBal = balS;
       $('balSepolia').textContent = fmt6(balS) + ' USDC';
       updateDirectionUI();
+      refreshBridgeBalances();
       refreshPublic();
     } catch (e) {
       console.error('refreshWallet failed', e);
@@ -699,6 +705,20 @@
     });
   }
 
+  // ---------- bridge pane balances + estimates (same pay/receive box look as Swap) ----------
+  function refreshBridgeBalances() {
+    $('bridgeUsdcBalance').textContent = sepoliaUsdcBal != null ? fmt6(sepoliaUsdcBal) + ' USDC' : '—';
+    $('bridgeUsdcHadrianBalance').textContent = walletBalances.USDC != null ? fmt(walletBalances.USDC, 4) + ' USDC' : '—';
+    $('bridgeSolBalance').textContent = solLamportsBal != null ? (solLamportsBal / 1e9).toLocaleString('en-US', { maximumFractionDigits: 4 }) + ' SOL' : '—';
+    // wSOL receive balance stays '—' until the bridge identifies which wrapper it lands on (Phase 2).
+  }
+  function updateBridgeEstimates() {
+    var u = parseFloat($('bridgeAmount').value);
+    $('bridgeUsdcReceive').value = (!isNaN(u) && u > 0) ? String(u) : '';
+    var s = parseFloat($('bridgeSolAmount').value);
+    $('bridgeSolReceive').value = (!isNaN(s) && s > 0) ? String(s) : '';
+  }
+
   async function bridge() {
     if (!hasWallet()) return;
     var amountStr = $('bridgeAmount').value;
@@ -814,6 +834,7 @@
     $('bridgeDirSol').classList.toggle('active', dir === 'sol');
     $('bridgeFormUsdc').hidden = dir !== 'usdc';
     $('bridgeFormSol').hidden = dir !== 'sol';
+    refreshBridgeBalances();
   }
 
   // Base64 -> byte array (browser-native atob; avoids the Buffer global).
@@ -1211,6 +1232,20 @@
   $('bridgeDirUsdc').addEventListener('click', function () { setBridgeDir('usdc'); });
   $('bridgeDirSol').addEventListener('click', function () { setBridgeDir('sol'); });
   $('bridgeSolBtn').addEventListener('click', bridgeSol);
+  $('bridgeAmount').addEventListener('input', updateBridgeEstimates);
+  $('bridgeSolAmount').addEventListener('input', updateBridgeEstimates);
+  $('bridgeUsdcMaxBtn').addEventListener('click', function () {
+    if (sepoliaUsdcBal == null) { log('bridgeLog', 'Connect your EVM wallet first to see the Sepolia USDC balance.', 'warn'); return; }
+    $('bridgeAmount').value = fmt6(sepoliaUsdcBal);
+    updateBridgeEstimates();
+  });
+  $('bridgeSolMaxBtn').addEventListener('click', function () {
+    if (solLamportsBal == null) { log('bridgeLog', 'Connect your Solana wallet first to see the SOL balance.', 'warn'); return; }
+    var maxSol = Math.max(0, (solLamportsBal - 1000000) / 1e9); // leave 0.001 SOL for the Solana tx fee
+    $('bridgeSolAmount').value = maxSol.toFixed(3);
+    updateBridgeEstimates();
+  });
+  updateBridgeEstimates();
   $('addLpBtn').addEventListener('click', addLiquidity);
   $('removeLpBtn').addEventListener('click', removeLiquidity);
   $('activityRefresh').addEventListener('click', refreshActivity);
