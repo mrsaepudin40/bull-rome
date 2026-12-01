@@ -101,6 +101,201 @@
       logId, 'Enable wETH (one-time grant)');
   }
 
+  // ---------- Solana lane (Phantom/Solflare) — Rome's legacy lane ----------
+  // A Solana wallet drives the same BullPool contracts with no EVM key:
+  // on-chain msg.sender is the wallet's synthetic address
+  // (keccak256(pubkey)[12:]). Value + gas flow through the synthetic's USDC
+  // ATA via a fund leg; leftovers are swept back after the swap. Uses the
+  // official @rome-protocol/sdk v0.7.0 (vendored, web/rome-sdk.bundle.js).
+  // Chain facts from the SDK's own example (examples/solana-lane-v1.mjs):
+  // proxy https://hadrian.testnet.romeprotocol.xyz/, program
+  // RPTWwELXAY4KC9ZPHhaxp7Sq1hHtU3HNEgLbSegCcWf, chain 200010.
+  // Legacy lane (not V1): Phantom does not sign Solana v1 transactions on
+  // devnet yet (SDK AGENTS.md rule 6), so the legacy submitRomeTxSolanaLane
+  // path is used — it also auto-provisions the synthetic PDA on first use.
+  var ROME_SOL = {
+    proxyUrl: 'https://hadrian.testnet.romeprotocol.xyz/',
+    programId: 'RPTWwELXAY4KC9ZPHhaxp7Sq1hHtU3HNEgLbSegCcWf',
+    chainId: 200010,
+    solanaRpc: 'https://api.devnet.solana.com',
+    usdcMint: '4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU', // devnet USDC (6dp), per Rome Bridge API /v1/tokens
+  };
+  var SOL_GAS_BUFFER_USDC = 500000n; // 0.5 USDC (6dp) gas buffer — a real swap costs ~0.002-0.2 USDC; the rest is swept back
+  var solConn = null;      // RomeSDK.Connection
+  var solWallet = null;    // window.solana provider (Phantom/Solflare)
+  var solPubkey = null;    // RomeSDK.PublicKey (re-wrapped from the wallet's)
+  var solSynthetic = null; // 0x... synthetic EVM address on Hadrian
+  var activeLane = 'evm';  // 'evm' | 'solana' — whichever wallet connected last
+
+  function solSignTransaction(tx) { return solWallet.signTransaction(tx); }
+  function solDeps() {
+    return {
+      connection: solConn,
+      proxyUrl: ROME_SOL.proxyUrl,
+      programId: ROME_SOL.programId,
+      chainId: ROME_SOL.chainId,
+      payer: solPubkey,
+      signTransaction: solSignTransaction,
+    };
+  }
+  function solscanLink(sig) { return 'https://solscan.io/tx/' + sig + '?cluster=devnet'; }
+
+  function updateLaneLine() {
+    var el = $('laneLine');
+    if (!el) return;
+    el.textContent = activeLane === 'solana'
+      ? '◎ Solana lane — swaps are signed by your Solana wallet (synthetic ' + shortAddr(solSynthetic) + ')'
+      : 'EVM lane (MetaMask) — connect a Solana wallet to use the Solana lane';
+  }
+
+  async function connectSolana() {
+    if (!window.RomeSDK) { log('connectLog', 'Solana lane SDK failed to load (rome-sdk.bundle.js). Check the file is deployed.', 'err'); return; }
+    var provider = window.solana || (window.phantom && window.phantom.solana);
+    if (!provider) { log('connectLog', 'No Solana wallet found in this browser. Install Phantom or Solflare to use the Solana lane.', 'err'); return; }
+    try {
+      solWallet = provider;
+      var resp = await solWallet.connect();
+      var pk = resp.publicKey || resp;
+      solPubkey = new window.RomeSDK.PublicKey(pk.toBytes());
+      solSynthetic = window.RomeSDK.syntheticAddress(solPubkey.toBase58());
+      solConn = new window.RomeSDK.Connection(ROME_SOL.solanaRpc, 'confirmed');
+      activeLane = 'solana';
+      $('solWalletStrip').classList.add('show');
+      $('solWalletAddr').textContent = shortAddr(solPubkey.toBase58());
+      $('solSyntheticAddr').textContent = shortAddr(solSynthetic);
+      $('connectSolBtn').textContent = '◎ ' + shortAddr(solPubkey.toBase58());
+      updateLaneLine();
+      updateSwapMainBtn();
+      log('connectLog', 'Solana wallet connected: ' + solPubkey.toBase58() + ' → synthetic ' + solSynthetic + (provider.isPhantom ? ' (Phantom)' : provider.isSolflare ? ' (Solflare)' : ''), 'ok');
+      await refreshSolWallet();
+    } catch (e) {
+      log('connectLog', 'Solana connect failed: ' + (e && e.message ? e.message : e), 'err');
+    }
+  }
+
+  async function refreshSolWallet() {
+    if (!solPubkey || !solConn) return;
+    try {
+      var lamports = await solConn.getBalance(solPubkey);
+      $('solBalSol').textContent = (lamports / 1e9).toLocaleString('en-US', { maximumFractionDigits: 4 }) + ' SOL';
+      if (lamports < 10000000) log('connectLog', 'Warning: less than 0.01 SOL in the Solana wallet — the lane needs a little SOL for Solana tx fees. Get devnet SOL from the Solana faucet.', 'warn');
+      var mint = new window.RomeSDK.PublicKey(ROME_SOL.usdcMint);
+      var atas = await solConn.getTokenAccountsByOwner(solPubkey, { mint: mint });
+      var usdc6 = 0n;
+      for (var i = 0; i < atas.value.length; i++) {
+        var bal = await solConn.getTokenAccountBalance(atas.value[i].pubkey);
+        usdc6 += BigInt(bal.value.amount);
+      }
+      $('solBalUsdc').textContent = (Number(usdc6) / 1e6).toLocaleString('en-US', { maximumFractionDigits: 6 }) + ' USDC';
+      // Swap-card balances on the Solana lane: USDC = wallet ATA (6dp -> 18dp),
+      // tokens = balanceOf(synthetic) on Hadrian.
+      walletBalances.USDC = usdc6 * 1000000000000n;
+      for (var j = 0; j < POOL_SYMS.length; j++) {
+        try { walletBalances[POOL_SYMS[j]] = await tokenContract(POOL_SYMS[j]).balanceOf(solSynthetic); }
+        catch (e) { walletBalances[POOL_SYMS[j]] = null; }
+      }
+      updateDirectionUI();
+    } catch (e) { console.error('refreshSolWallet failed', e); }
+  }
+
+  // Fund leg: move `amount6dp` devnet USDC from the wallet's ATA into the
+  // synthetic's ATA (ActivateAta, wallet-signed). Covers swap value + gas.
+  async function solFundLeg(amount6dp, logId, label) {
+    var R = window.RomeSDK;
+    var mint = new R.PublicKey(ROME_SOL.usdcMint);
+    var walletAta = R.getAssociatedTokenAddressSync(mint, solPubkey, false);
+    var have = await solConn.getTokenAccountBalance(walletAta).catch(function () { return null; });
+    var haveAmt = have ? BigInt(have.value.amount) : 0n;
+    if (haveAmt < amount6dp) {
+      throw new Error('insufficient devnet USDC in the Solana wallet (have ' + (Number(haveAmt) / 1e6) + ', need ' + (Number(amount6dp) / 1e6) + '). Get devnet USDC from the Circle faucet (Solana devnet) or bridge some in.');
+    }
+    var ixs = R.buildFundLeg({ programId: ROME_SOL.programId, chainId: ROME_SOL.chainId, mint: mint, amount: amount6dp, wallet: solPubkey, synthetic: solSynthetic });
+    log(logId, label + ' — fund leg: moving ' + (Number(amount6dp) / 1e6) + ' USDC from your wallet to the synthetic account…');
+    var res = await R.submitSolanaInstructions(ixs, { connection: solConn, feePayer: solPubkey, signTransaction: solSignTransaction });
+    log(logId, label + ' — fund leg confirmed: ' + res.signature + ' (' + solscanLink(res.signature) + ')', 'ok');
+    return res.signature;
+  }
+
+  // Sweep leg (best-effort): return any USDC left in the synthetic ATA to the
+  // wallet, so the synthetic holds nothing at rest.
+  async function solSweepLeftover(logId) {
+    try {
+      var R = window.RomeSDK;
+      var mint = new R.PublicKey(ROME_SOL.usdcMint);
+      var synthPda = R.deriveAuthorityPda(solSynthetic, ROME_SOL.programId);
+      var synthAta = R.getAssociatedTokenAddressSync(mint, synthPda, true);
+      var bal = await solConn.getTokenAccountBalance(synthAta).catch(function () { return null; });
+      if (!bal || BigInt(bal.value.amount) === 0n) { log(logId, 'Sweep: synthetic holds no leftover USDC.'); return; }
+      var amount = BigInt(bal.value.amount);
+      log(logId, 'Sweep: returning ' + (Number(amount) / 1e6) + ' leftover USDC to your wallet…');
+      var leg = R.buildSweepLeg({ programId: ROME_SOL.programId, mint: mint, amount: amount, wallet: solPubkey, synthetic: solSynthetic });
+      await R.submitSolanaInstructions([leg.ensureWalletAtaIx], { connection: solConn, feePayer: solPubkey, signTransaction: solSignTransaction });
+      var res = await R.submitRomeTxSolanaLane(solDeps(), { to: leg.helperTo, data: leg.calldata, extraAccounts: leg.extraAccounts });
+      log(logId, 'Sweep confirmed: ' + res.signature + ' (' + solscanLink(res.signature) + ')', 'ok');
+    } catch (e) {
+      log(logId, 'Sweep warning (leftover stays in the synthetic account for now): ' + (e && e.message ? e.message : e), 'warn');
+    }
+  }
+
+  // wETH grant for the synthetic address, same approve_spl call as the EVM
+  // path, submitted through the Solana lane instead.
+  async function ensureWrapperGrantSolana(sym, logId) {
+    if (sym !== 'wETH' || !solSynthetic) return;
+    var wrap = new ethers.Contract(ADDR.WETH, WRAPPER_ABI, readProvider);
+    if (await wrap.isEnabled(solSynthetic)) return;
+    var mint = await wrap.mint_id();
+    log(logId, 'wETH needs a one-time on-chain grant for the synthetic address — approve in your Solana wallet…');
+    var data = new ethers.Interface(HELPER_ABI).encodeFunctionData('approve_spl', [ADDR.WETH, 18446744073709551615n, mint]);
+    var res = await window.RomeSDK.submitRomeTxSolanaLane(solDeps(), { to: HELPER_PRECOMPILE, data: data });
+    log(logId, 'wETH grant confirmed: ' + res.signature + ' (' + solscanLink(res.signature) + ')', 'ok');
+  }
+
+  // Swap through the Solana lane. Buy (USDC -> token) is the primary path:
+  // fund value + gas buffer, then one lane call with value. Sell
+  // (token -> USDC) funds gas, grants (wETH), approves the pool, then swaps.
+  async function doSwapSolana() {
+    var amountIn = currentQuoteAmount();
+    if (!amountIn) { log('swapLog', 'Enter an amount > 0.', 'err'); return; }
+    var minOut = BigInt($('swapMinOut').dataset.raw || '0');
+    var other = otherToken();
+    var poolAddr = tokenFor(other).pool;
+    if (!poolAddr) { log('swapLog', 'Pool for ' + other + ' is not deployed yet.', 'err'); return; }
+    try {
+      var R = window.RomeSDK;
+      var poolIface = new ethers.Interface(ABI.BullPool);
+      if (paySym === 'USDC') {
+        var value6dp = amountIn / 1000000000000n;
+        await solFundLeg(value6dp + SOL_GAS_BUFFER_USDC, 'swapLog', 'Swap USDC → ' + other + ' (Solana lane)');
+        var data = poolIface.encodeFunctionData('swapExactUSDCForBULL', [minOut]);
+        log('swapLog', 'Swap USDC → ' + other + ' (Solana lane) — approve the Solana transaction in your wallet…');
+        var res = await R.submitRomeTxSolanaLane(solDeps(), { to: poolAddr, data: data, value: amountIn });
+        log('swapLog', 'Swap sent! Solana tx: ' + res.signature + ' (' + solscanLink(res.signature) + ')', 'ok');
+        log('swapLog', 'On Hadrian the swap ran as synthetic ' + res.from + ' — it appears in the Activity tab under that address.', 'ok');
+      } else {
+        await solFundLeg(SOL_GAS_BUFFER_USDC, 'swapLog', 'Swap ' + paySym + ' → USDC (Solana lane)');
+        await ensureWrapperGrantSolana(paySym, 'swapLog');
+        var tokAddr = tokenFor(paySym).address;
+        var tok = new ethers.Contract(tokAddr, ABI.BullToken, readProvider);
+        var allow = await tok.allowance(solSynthetic, poolAddr);
+        if (allow < amountIn) {
+          var approveData = new ethers.Interface(ABI.BullToken).encodeFunctionData('approve', [poolAddr, amountIn]);
+          log('swapLog', 'Approve ' + paySym + ' (Solana lane) — approve in your wallet…');
+          var ares = await R.submitRomeTxSolanaLane(solDeps(), { to: tokAddr, data: approveData });
+          log('swapLog', 'Approve confirmed: ' + ares.signature + ' (' + solscanLink(ares.signature) + ')', 'ok');
+        }
+        var sdata = poolIface.encodeFunctionData('swapExactBULLForUSDC', [amountIn, minOut]);
+        log('swapLog', 'Swap ' + paySym + ' → USDC (Solana lane) — approve the Solana transaction in your wallet…');
+        var sres = await R.submitRomeTxSolanaLane(solDeps(), { to: poolAddr, data: sdata });
+        log('swapLog', 'Swap sent! Solana tx: ' + sres.signature + ' (' + solscanLink(sres.signature) + ')', 'ok');
+      }
+      await solSweepLeftover('swapLog');
+      await refreshSolWallet();
+      await refreshPublic();
+    } catch (e) {
+      log('swapLog', 'Solana-lane swap error: ' + (e && e.message ? e.message : e), 'err');
+    }
+  }
+
   function $(id) { return document.getElementById(id); }
   function log(el, msg, cls) {
     var box = typeof el === 'string' ? $(el) : el;
@@ -238,6 +433,8 @@
       var accounts = await browserProvider.send('eth_requestAccounts', []);
       account = accounts[0];
       signer = await browserProvider.getSigner();
+      activeLane = 'evm';
+      updateLaneLine();
       $('walletStrip').classList.add('show');
       $('walletAddr').textContent = shortAddr(account);
       $('connectBtn').textContent = shortAddr(account);
@@ -324,6 +521,11 @@
 
   function updateSwapMainBtn() {
     var btn = $('swapMainBtn');
+    if (activeLane === 'solana') {
+      btn.textContent = 'Swap ' + paySym + ' → ' + recvSym + ' · ◎ Solana';
+      btn.disabled = false;
+      return;
+    }
     if (!account) { btn.textContent = 'Connect wallet'; btn.disabled = false; return; }
     btn.textContent = 'Swap ' + paySym + ' → ' + recvSym;
     btn.disabled = false;
@@ -367,6 +569,7 @@
   }
 
   async function doSwap() {
+    if (activeLane === 'solana') { await doSwapSolana(); return; }
     if (!account) { await connect(); return; }
     var amountIn = currentQuoteAmount();
     if (!amountIn) { log('swapLog', 'Enter an amount > 0.', 'err'); return; }
@@ -671,6 +874,7 @@
 
   // ---------- wire up ----------
   $('connectBtn').addEventListener('click', connect);
+  $('connectSolBtn').addEventListener('click', connectSolana);
   $('swapMainBtn').addEventListener('click', doSwap);
   $('flipBtn').addEventListener('click', function () { flipDirection(); });
   $('payTokenSel').addEventListener('change', function () {

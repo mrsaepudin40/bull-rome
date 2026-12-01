@@ -1,7 +1,7 @@
 {
   "name": "bull-rome",
   "version": "1.0.0",
-  "description": "Bull Rome \u2014 trading app on Rome Hadrian testnet (EVM + Solana wallets)",
+  "description": "Bull Rome — trading app on Rome Hadrian testnet (EVM + Solana wallets)",
   "main": "index.js",
   "scripts": {
     "test": "echo \"Error: no test specified\" && exit 1"
@@ -12,5 +12,8 @@
   "dependencies": {
     "ethers": "^6.17.0",
     "solc": "^0.8.28"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2"
   }
 }

@@ -202,6 +202,7 @@
     <a href="#" id="bridgeLink">Bridge</a>
     <a href="https://via-hadrian.testnet.romeprotocol.xyz/" target="_blank" rel="noopener">Explorer</a>
     <button class="btn-connect" id="connectBtn">Connect wallet</button>
+    <button class="btn-connect" id="connectSolBtn">◎ Connect Solana</button>
   </div>
 </header>
 
@@ -211,6 +212,12 @@
     <span>Hadrian: <b id="balHadrian">—</b> USDC</span>
     <span>BULL: <b id="balBull">—</b></span>
     <span>Sepolia: <b id="balSepolia">—</b> USDC</span>
+  </div>
+  <div class="wallet-strip" id="solWalletStrip">
+    <span>◎ Solana <b class="mono" id="solWalletAddr">—</b></span>
+    <span>Synthetic (Hadrian): <b class="mono" id="solSyntheticAddr">—</b></span>
+    <span>SOL: <b id="solBalSol">—</b></span>
+    <span>USDC: <b id="solBalUsdc">—</b></span>
   </div>
 
   <!-- ============ SWAP VIEW ============ -->
@@ -252,9 +259,10 @@
       </div>
       <div class="price-line"><span>Minimum received</span><span id="swapMinOut">—</span></div>
       <button class="btn-main" id="swapMainBtn">Connect wallet</button>
+      <div class="price-line" style="margin-top: 10px;"><span>Lane</span><span id="laneLine">EVM (MetaMask) — connect a Solana wallet to use the Solana lane</span></div>
       <div class="log" id="swapLog"></div>
     </div>
-    <p class="note">Swaps run on the BullPool contracts with a 0.3% fee. Multi-token: USDC ↔ BULL, wETH, TSOL, TUSDC — one side is always USDC. ★ TSOL/TUSDC are synthetic test tokens, not real SOL/USDC. wETH is Rome's real SPL wrapper: selling wETH or adding wETH liquidity needs a one-time on-chain grant (the app asks once, then it sticks). Testnet only — nothing here has real value.</p>
+    <p class="note">Swaps run on the BullPool contracts with a 0.3% fee. Multi-token: USDC ↔ BULL, wETH, TSOL, TUSDC — one side is always USDC. ★ TSOL/TUSDC are synthetic test tokens, not real SOL/USDC. wETH is Rome's real SPL wrapper: selling wETH or adding wETH liquidity needs a one-time on-chain grant (the app asks once, then it sticks). <b>Solana lane:</b> connect a Solana wallet (Phantom/Solflare) and the same pools trade from your synthetic Hadrian address — no EVM key needed. The app funds the swap value + ~0.5 USDC gas buffer from your wallet's devnet USDC and sweeps the leftover back after the swap. Testnet only — nothing here has real value.</p>
     <div class="log" id="connectLog"></div>
 
   </section>
@@ -360,6 +368,7 @@
 </footer>
 
 <script src="./ethers.umd.min.js"></script><!-- ethers v6 UMD, vendored locally so the page has no CDN dependency -->
+<script src="./rome-sdk.bundle.js"></script><!-- @rome-protocol/sdk v0.7.0 + @solana/web3.js + @solana/spl-token, bundled locally (global RomeSDK) for the Solana lane -->
 <script src="./abi.js"></script>
 <script src="./app.js"></script>
 </body>
