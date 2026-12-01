@@ -173,11 +173,20 @@
       $('solBalSol').textContent = (lamports / 1e9).toLocaleString('en-US', { maximumFractionDigits: 4 }) + ' SOL';
       if (lamports < 10000000) log('connectLog', 'Warning: less than 0.01 SOL in the Solana wallet — the lane needs a little SOL for Solana tx fees. Get devnet SOL from the Solana faucet.', 'warn');
       var mint = new window.RomeSDK.PublicKey(ROME_SOL.usdcMint);
-      var atas = await solConn.getTokenAccountsByOwner(solPubkey, { mint: mint });
+      // Direct ATA read (not an owner scan): devnet RPC sometimes returns an
+      // empty owner scan, which showed a false 0 USDC balance. The ATA is
+      // deterministic for (wallet, mint) and is also where the fund leg
+      // spends from, so this is the balance that matters. One retry on RPC error.
+      var ata = window.RomeSDK.getAssociatedTokenAddressSync(mint, solPubkey);
       var usdc6 = 0n;
-      for (var i = 0; i < atas.value.length; i++) {
-        var bal = await solConn.getTokenAccountBalance(atas.value[i].pubkey);
-        usdc6 += BigInt(bal.value.amount);
+      for (var attempt = 0; attempt < 2 && usdc6 === 0n; attempt++) {
+        try {
+          var bal = await solConn.getTokenAccountBalance(ata);
+          usdc6 = BigInt(bal.value.amount);
+        } catch (e) {
+          if (attempt === 0) await new Promise(function (r) { setTimeout(r, 800); });
+          else console.warn('USDC ATA read failed, showing 0:', e && e.message ? e.message : e);
+        }
       }
       $('solBalUsdc').textContent = (Number(usdc6) / 1e6).toLocaleString('en-US', { maximumFractionDigits: 6 }) + ' USDC';
       // Swap-card balances on the Solana lane: USDC = wallet ATA (6dp -> 18dp),
@@ -542,9 +551,9 @@
     $('payDot').textContent = payTok.dotChar;
     $('receiveDot').className = 'dot ' + recvTok.dot;
     $('receiveDot').textContent = recvTok.dotChar;
-    $('payBalance').textContent = account && walletBalances[paySym] != null
+    $('payBalance').textContent = (account || solPubkey) && walletBalances[paySym] != null
       ? fmt(walletBalances[paySym], 4, payTok.decimals) + ' ' + paySym : '—';
-    $('receiveBalance').textContent = account && walletBalances[recvSym] != null
+    $('receiveBalance').textContent = (account || solPubkey) && walletBalances[recvSym] != null
       ? fmt(walletBalances[recvSym], 4, recvTok.decimals) + ' ' + recvSym : '—';
     updateSwapQuote();
   }
@@ -932,7 +941,7 @@
   $('payAmount').addEventListener('input', updateSwapQuote);
   $('slippage').addEventListener('input', updateSwapQuote);
   $('maxBtn').addEventListener('click', function () {
-    if (!account) return;
+    if (!account && !solPubkey) return;
     var bal = walletBalances[paySym];
     if (bal != null) { $('payAmount').value = ethers.formatUnits(bal, tokenFor(paySym).decimals); updateSwapQuote(); }
   });
