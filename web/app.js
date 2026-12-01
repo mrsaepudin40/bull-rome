@@ -143,7 +143,11 @@
 
   async function connectSolana() {
     if (!window.RomeSDK) { log('connectLog', 'Solana lane SDK failed to load (rome-sdk.bundle.js). Check the file is deployed.', 'err'); return; }
-    var provider = window.solana || (window.phantom && window.phantom.solana);
+    // Prefer Phantom's own injection: OKX Wallet (when installed) takes over
+    // window.solana, and OKX cannot decode/simulate Rome program calls —
+    // it shows "Transaksi tidak diketahui" with Confirm disabled. Phantom
+    // signs the legacy lane fine.
+    var provider = (window.phantom && window.phantom.solana) || window.solana;
     if (!provider) { log('connectLog', 'No Solana wallet found in this browser. Install Phantom or Solflare to use the Solana lane.', 'err'); return; }
     try {
       solWallet = provider;
