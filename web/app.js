@@ -122,7 +122,32 @@
     solanaRpc: 'https://api.devnet.solana.com',
     usdcMint: '4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU', // devnet USDC (6dp), per Rome Bridge API /v1/tokens
   };
-  var SOL_GAS_BUFFER_USDC = 500000n; // 0.5 USDC (6dp) gas buffer — a real swap costs ~0.002-0.2 USDC; the rest is swept back
+  // --- Solana-lane gas sizing (the OutOfFund fix, 2 Dec 2026) ---
+  // sizeSolanaLaneFee falls back to a 250M gas ceiling whenever
+  // eth_estimateGas fails — and it ALWAYS fails for a synthetic sender
+  // (the Rome emulator rejects synthetic senders). The program checks the
+  // synthetic's balance against value + gasLimit x gasPrice BEFORE it
+  // executes, so the 250M ceiling reserves ~18.8 USDC at ~75 gwei and a
+  // 0.6 USDC synthetic fails with AtomicTxFailed(OutOfFund) — exactly the
+  // error in Phantom's simulation log for the 0.1 USDC swap. A BullPool
+  // swap realistically costs ~600k gas (a BULL transfer to a fresh holder
+  // alone measures 540,451 on Hadrian), so override the limit: 2M for pool
+  // swaps (~3x margin), 1M for single storage writes (approve / grant /
+  // sweep). The fund leg is sized from the real fee, not a fixed buffer.
+  var LANE_GAS_SWAP = 2000000n;
+  var LANE_GAS_SIMPLE = 1000000n;
+  var LANE_FEE_MARGIN_6DP = 10000n; // 0.01 USDC extra buffer on the fund leg
+  async function laneFee(to, data, value, gasLimit) {
+    var fee = await window.RomeSDK.sizeSolanaLaneFee(ROME_SOL.proxyUrl, {
+      from: solSynthetic, to: to, data: data,
+      value: value !== undefined ? '0x' + value.toString(16) : undefined,
+    });
+    fee.gasLimit = gasLimit; // override the 250M fallback ceiling
+    return fee;
+  }
+  function laneFeeCost6dp(fee) {
+    return (fee.gasLimit * fee.maxFeePerGas) / 1000000000000n; // wei (18dp) -> 6dp
+  }
   var solConn = null;      // RomeSDK.Connection
   var solWallet = null;    // window.solana provider (Phantom/Solflare)
   var solPubkey = null;    // RomeSDK.PublicKey (re-wrapped from the wallet's)
@@ -253,7 +278,8 @@
       log(logId, 'Sweep: returning ' + (Number(amount) / 1e6) + ' leftover USDC to your wallet…');
       var leg = R.buildSweepLeg({ programId: ROME_SOL.programId, mint: mint, amount: amount, wallet: solPubkey, synthetic: solSynthetic });
       await R.submitSolanaInstructions([leg.ensureWalletAtaIx], { connection: solConn, feePayer: solPubkey, signTransaction: solSignTransaction });
-      var res = await R.submitRomeTxSolanaLane(solDeps(), { to: leg.helperTo, data: leg.calldata, extraAccounts: leg.extraAccounts });
+      var sweepFee = await laneFee(leg.helperTo, leg.calldata, undefined, LANE_GAS_SIMPLE);
+      var res = await R.submitRomeTxSolanaLane(solDeps(), { to: leg.helperTo, data: leg.calldata, extraAccounts: leg.extraAccounts, fee: sweepFee });
       log(logId, 'Sweep confirmed: ' + res.signature + ' (' + solscanLink(res.signature) + ')', 'ok');
     } catch (e) {
       log(logId, 'Sweep warning (leftover stays in the synthetic account for now): ' + (e && e.message ? e.message : e), 'warn');
@@ -269,7 +295,8 @@
     var mint = await wrap.mint_id();
     log(logId, 'wETH needs a one-time on-chain grant for the synthetic address — approve in your Solana wallet…');
     var data = new ethers.Interface(HELPER_ABI).encodeFunctionData('approve_spl', [ADDR.WETH, 18446744073709551615n, mint]);
-    var res = await window.RomeSDK.submitRomeTxSolanaLane(solDeps(), { to: HELPER_PRECOMPILE, data: data });
+    var grantFee = await laneFee(HELPER_PRECOMPILE, data, undefined, LANE_GAS_SIMPLE);
+    var res = await window.RomeSDK.submitRomeTxSolanaLane(solDeps(), { to: HELPER_PRECOMPILE, data: data, fee: grantFee });
     log(logId, 'wETH grant confirmed: ' + res.signature + ' (' + solscanLink(res.signature) + ')', 'ok');
   }
 
@@ -288,27 +315,36 @@
       var poolIface = new ethers.Interface(ABI.BullPool);
       if (paySym === 'USDC') {
         var value6dp = amountIn / 1000000000000n;
-        await solFundLeg(value6dp + SOL_GAS_BUFFER_USDC, 'swapLog', 'Swap USDC → ' + other + ' (Solana lane)');
         var data = poolIface.encodeFunctionData('swapExactUSDCForBULL', [minOut]);
+        var fee = await laneFee(poolAddr, data, amountIn, LANE_GAS_SWAP);
+        await solFundLeg(value6dp + laneFeeCost6dp(fee) + LANE_FEE_MARGIN_6DP, 'swapLog', 'Swap USDC → ' + other + ' (Solana lane)');
         log('swapLog', 'Swap USDC → ' + other + ' (Solana lane) — approve the Solana transaction in your wallet…');
-        var res = await R.submitRomeTxSolanaLane(solDeps(), { to: poolAddr, data: data, value: amountIn });
+        var res = await R.submitRomeTxSolanaLane(solDeps(), { to: poolAddr, data: data, value: amountIn, fee: fee });
         log('swapLog', 'Swap sent! Solana tx: ' + res.signature + ' (' + solscanLink(res.signature) + ')', 'ok');
         log('swapLog', 'On Hadrian the swap ran as synthetic ' + res.from + ' — it appears in the Activity tab under that address.', 'ok');
       } else {
-        await solFundLeg(SOL_GAS_BUFFER_USDC, 'swapLog', 'Swap ' + paySym + ' → USDC (Solana lane)');
-        await ensureWrapperGrantSolana(paySym, 'swapLog');
+        var sdata = poolIface.encodeFunctionData('swapExactBULLForUSDC', [amountIn, minOut]);
+        var feeSwap = await laneFee(poolAddr, sdata, undefined, LANE_GAS_SWAP);
+        var fundNeed = laneFeeCost6dp(feeSwap) + LANE_FEE_MARGIN_6DP;
         var tokAddr = tokenFor(paySym).address;
         var tok = new ethers.Contract(tokAddr, ABI.BullToken, readProvider);
         var allow = await tok.allowance(solSynthetic, poolAddr);
+        var feeApprove = null; var approveData = null;
         if (allow < amountIn) {
-          var approveData = new ethers.Interface(ABI.BullToken).encodeFunctionData('approve', [poolAddr, amountIn]);
+          approveData = new ethers.Interface(ABI.BullToken).encodeFunctionData('approve', [poolAddr, amountIn]);
+          feeApprove = await laneFee(tokAddr, approveData, undefined, LANE_GAS_SIMPLE);
+          fundNeed += laneFeeCost6dp(feeApprove);
+        }
+        if (paySym === 'wETH' || paySym === 'wSOL') fundNeed += (LANE_GAS_SIMPLE * feeSwap.maxFeePerGas) / 1000000000000n; // grant reservation
+        await solFundLeg(fundNeed, 'swapLog', 'Swap ' + paySym + ' → USDC (Solana lane)');
+        await ensureWrapperGrantSolana(paySym, 'swapLog');
+        if (feeApprove) {
           log('swapLog', 'Approve ' + paySym + ' (Solana lane) — approve in your wallet…');
-          var ares = await R.submitRomeTxSolanaLane(solDeps(), { to: tokAddr, data: approveData });
+          var ares = await R.submitRomeTxSolanaLane(solDeps(), { to: tokAddr, data: approveData, fee: feeApprove });
           log('swapLog', 'Approve confirmed: ' + ares.signature + ' (' + solscanLink(ares.signature) + ')', 'ok');
         }
-        var sdata = poolIface.encodeFunctionData('swapExactBULLForUSDC', [amountIn, minOut]);
         log('swapLog', 'Swap ' + paySym + ' → USDC (Solana lane) — approve the Solana transaction in your wallet…');
-        var sres = await R.submitRomeTxSolanaLane(solDeps(), { to: poolAddr, data: sdata });
+        var sres = await R.submitRomeTxSolanaLane(solDeps(), { to: poolAddr, data: sdata, fee: feeSwap });
         log('swapLog', 'Swap sent! Solana tx: ' + sres.signature + ' (' + solscanLink(sres.signature) + ')', 'ok');
       }
       await solSweepLeftover('swapLog');
