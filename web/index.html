@@ -34,12 +34,16 @@
 
   /* ---------- header ---------- */
   header {
-    display: flex; align-items: center; gap: 18px; flex-wrap: wrap;
+    display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 18px;
     padding: 14px 22px; border-bottom: 1px solid rgba(16, 185, 129, 0.25);
     background: rgba(7, 19, 13, 0.85); backdrop-filter: blur(6px);
     position: sticky; top: 0; z-index: 10;
   }
-  .brand { display: flex; align-items: center; gap: 10px; }
+  @media (max-width: 760px) {
+    header { grid-template-columns: 1fr auto; }
+    nav.tabs { grid-column: 1 / -1; justify-self: center; }
+  }
+  .brand { display: flex; align-items: center; gap: 10px; justify-self: start; }
   .logo {
     width: 36px; height: 36px; border-radius: 10px; display: flex; align-items: center; justify-content: center;
     background: #fff; padding: 4px;
@@ -51,13 +55,13 @@
     font-weight: 700; font-size: 0.72rem; padding: 3px 10px; border-radius: 999px; letter-spacing: 0.04em;
     background: var(--green); color: #06281c;
   }
-  nav.tabs { display: flex; gap: 4px; margin: 0 auto; background: var(--card); border: 1px solid var(--border); border-radius: 999px; padding: 4px; }
+  nav.tabs { display: flex; gap: 4px; margin: 0; justify-self: center; background: var(--card); border: 1px solid var(--border); border-radius: 999px; padding: 4px; }
   nav.tabs button {
     background: transparent; color: var(--muted); border: none; border-radius: 999px;
     padding: 8px 18px; font-size: 0.95rem; font-weight: 600; cursor: pointer; margin: 0;
   }
   nav.tabs button.active { background: var(--accent); color: #fff; }
-  .header-right { display: flex; align-items: center; gap: 16px; margin-left: auto; }
+  .header-right { display: flex; align-items: center; gap: 16px; margin-left: 0; justify-self: end; }
   .header-right a { color: var(--text); font-size: 0.95rem; font-weight: 600; }
   .btn-connect {
     background: linear-gradient(135deg, #10b981, #059669); color: #fff; border: none; border-radius: 999px;
