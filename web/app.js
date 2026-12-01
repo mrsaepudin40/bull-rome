@@ -6,6 +6,7 @@
 (function () {
   'use strict';
 
+  var APP_VERSION = '98e930e-outoffund-fix'; // bump on every deploy; logged on each swap so the log proves which code ran
   var CFG = window.BULL_ABI;
   var ADDR = CFG.ADDRESSES;
   var ABI = CFG.ABI;
@@ -306,6 +307,7 @@
   async function doSwapSolana() {
     var amountIn = currentQuoteAmount();
     if (!amountIn) { log('swapLog', 'Enter an amount > 0.', 'err'); return; }
+    log('swapLog', 'Solana-lane swap — app version ' + APP_VERSION);
     var minOut = BigInt($('swapMinOut').dataset.raw || '0');
     var other = otherToken();
     var poolAddr = tokenFor(other).pool;
