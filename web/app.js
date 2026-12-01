@@ -149,7 +149,7 @@
       $('walletStrip').classList.add('show');
       $('walletAddr').textContent = shortAddr(account);
       $('connectBtn').textContent = shortAddr(account);
-      ['bridgeBtn', 'addLpBtn', 'removeLpBtn']
+      ['bridgeBtn', 'addLpBtn', 'removeLpBtn', 'activityMineBtn']
         .forEach(function (id) { $(id).disabled = false; });
       updateSwapMainBtn();
       log('connectLog', 'Connected: ' + account, 'ok');
@@ -445,6 +445,62 @@
   }
 
   // ---------- activity (recent on-chain events) ----------
+  // ---------- activity: wallet history (swaps + liquidity, last 20,000 blocks) ----------
+  var activityItems = [];
+  var activityFilter = null; // null = all wallets, 'mine' = connected wallet, or a lowercase address
+
+  function activityWalletOf(e) {
+    var a = (e.args.trader || e.args.provider || '');
+    return String(a).toLowerCase();
+  }
+
+  function renderActivity() {
+    var list = $('activityList');
+    var summary = $('activitySummary');
+    var walletsBox = $('activityWallets');
+    if (!activityItems.length) {
+      summary.textContent = '';
+      walletsBox.innerHTML = '';
+      list.innerHTML = '<p class="muted">No Bull Rome activity in the last 20,000 blocks. Be the first — make a swap or add liquidity.</p>';
+      return;
+    }
+    // wallet summary: address -> tx count, most active first
+    var counts = {};
+    activityItems.forEach(function (it) { counts[it.wallet] = (counts[it.wallet] || 0) + 1; });
+    var wallets = Object.keys(counts).sort(function (a, b) { return counts[b] - counts[a]; });
+    summary.textContent = wallets.length + ' wallet' + (wallets.length === 1 ? '' : 's') + ' · ' + activityItems.length + ' transactions (last 20,000 blocks)';
+    walletsBox.innerHTML = wallets.slice(0, 20).map(function (w) {
+      var active = activityFilter && activityFilter !== 'mine' && activityFilter === w ? ' active' : '';
+      var mine = account && w === account.toLowerCase() ? ' ★' : '';
+      return '<button type="button" class="wallet-chip' + active + '" data-wallet="' + w + '">' + shortAddr(w) + mine + ' <span class="count">' + counts[w] + '</span></button>';
+    }).join('');
+    walletsBox.querySelectorAll('.wallet-chip').forEach(function (chip) {
+      chip.addEventListener('click', function () {
+        activityFilter = activityFilter === chip.dataset.wallet ? null : chip.dataset.wallet;
+        $('activitySearch').value = '';
+        renderActivity();
+      });
+    });
+    // apply filter: search text wins, then chip / mine selection
+    var search = $('activitySearch').value.trim().toLowerCase();
+    var shown = activityItems;
+    if (search) {
+      shown = activityItems.filter(function (it) { return it.wallet.indexOf(search) !== -1; });
+    } else if (activityFilter === 'mine') {
+      if (!account) { list.innerHTML = '<p class="muted">Connect a wallet to see your own activity.</p>'; return; }
+      shown = activityItems.filter(function (it) { return it.wallet === account.toLowerCase(); });
+    } else if (activityFilter) {
+      shown = activityItems.filter(function (it) { return it.wallet === activityFilter; });
+    }
+    if (!shown.length) {
+      list.innerHTML = '<p class="muted">No transactions from this wallet in the last 20,000 blocks.</p>';
+      return;
+    }
+    list.innerHTML = shown.slice(0, 30).map(function (it) {
+      return '<div class="activity-item"><div>' + it.text + '</div><div class="t">Block ' + it.block + ' · <a href="' + HADRIAN.explorer + 'tx/' + it.hash + '" target="_blank" rel="noopener">' + shortAddr(it.hash) + '</a></div></div>';
+    }).join('');
+  }
+
   async function refreshActivity() {
     var list = $('activityList');
     list.innerHTML = '<p class="muted">Loading recent events…</p>';
@@ -459,22 +515,17 @@
       ]);
       var items = [];
       results[0].forEach(function (e) {
-        items.push({ block: e.blockNumber, text: 'Swap: ' + (e.args.usdcIn ? fmt(e.args.amountIn, 4) + ' USDC → ' + fmt(e.args.amountOut, 2) + ' BULL' : fmt(e.args.amountIn, 2) + ' BULL → ' + fmt(e.args.amountOut, 4) + ' USDC') + ' by ' + shortAddr(e.args.trader), hash: e.transactionHash });
+        items.push({ block: e.blockNumber, wallet: activityWalletOf(e), text: 'Swap: ' + (e.args.usdcIn ? fmt(e.args.amountIn, 4) + ' USDC → ' + fmt(e.args.amountOut, 2) + ' BULL' : fmt(e.args.amountIn, 2) + ' BULL → ' + fmt(e.args.amountOut, 4) + ' USDC') + ' by ' + shortAddr(e.args.trader), hash: e.transactionHash });
       });
       results[1].forEach(function (e) {
-        items.push({ block: e.blockNumber, text: 'Liquidity added: ' + fmt(e.args.usdc, 4) + ' USDC + ' + fmt(e.args.bull, 2) + ' BULL by ' + shortAddr(e.args.provider), hash: e.transactionHash });
+        items.push({ block: e.blockNumber, wallet: activityWalletOf(e), text: 'Liquidity added: ' + fmt(e.args.usdc, 4) + ' USDC + ' + fmt(e.args.bull, 2) + ' BULL by ' + shortAddr(e.args.provider), hash: e.transactionHash });
       });
       results[2].forEach(function (e) {
-        items.push({ block: e.blockNumber, text: 'Liquidity removed: ' + fmt(e.args.usdc, 4) + ' USDC + ' + fmt(e.args.bull, 2) + ' BULL by ' + shortAddr(e.args.provider), hash: e.transactionHash });
+        items.push({ block: e.blockNumber, wallet: activityWalletOf(e), text: 'Liquidity removed: ' + fmt(e.args.usdc, 4) + ' USDC + ' + fmt(e.args.bull, 2) + ' BULL by ' + shortAddr(e.args.provider), hash: e.transactionHash });
       });
       items.sort(function (a, b) { return b.block - a.block; });
-      if (!items.length) {
-        list.innerHTML = '<p class="muted">No Bull Rome activity in the last 20,000 blocks. Be the first — make a swap or add liquidity.</p>';
-        return;
-      }
-      list.innerHTML = items.slice(0, 30).map(function (it) {
-        return '<div class="activity-item"><div>' + it.text + '</div><div class="t">Block ' + it.block + ' · <a href="' + HADRIAN.explorer + 'tx/' + it.hash + '" target="_blank" rel="noopener">' + shortAddr(it.hash) + '</a></div></div>';
-      }).join('');
+      activityItems = items;
+      renderActivity();
     } catch (e) {
       list.innerHTML = '<p class="muted">Could not load recent events (' + (e.message || e) + '). Try again.</p>';
       log('activityLog', 'Activity load error: ' + (e && e.message ? e.message : e), 'err');
@@ -509,6 +560,21 @@
   $('addLpBtn').addEventListener('click', addLiquidity);
   $('removeLpBtn').addEventListener('click', removeLiquidity);
   $('activityRefresh').addEventListener('click', refreshActivity);
+  $('activityAllBtn').addEventListener('click', function () {
+    activityFilter = null;
+    $('activitySearch').value = '';
+    renderActivity();
+  });
+  $('activityMineBtn').addEventListener('click', function () {
+    if (!account) { log('activityLog', 'Connect a wallet first to see your own activity.', 'err'); return; }
+    activityFilter = 'mine';
+    $('activitySearch').value = '';
+    renderActivity();
+  });
+  $('activitySearch').addEventListener('input', function () {
+    activityFilter = null;
+    renderActivity();
+  });
 
   if (window.ethereum) {
     window.ethereum.on('accountsChanged', function (accs) {

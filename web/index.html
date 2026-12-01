@@ -168,6 +168,10 @@
   .activity-item { padding: 10px 0; border-bottom: 1px dashed #143322; font-size: 0.92rem; }
   .activity-item:last-child { border-bottom: none; }
   .activity-item .t { color: var(--muted); font-size: 0.82rem; }
+  .wallet-chip { display: inline-flex; gap: 6px; align-items: center; background: var(--card2); border: 1px solid var(--border); border-radius: 999px; padding: 5px 12px; font-size: 0.85rem; font-weight: 600; color: var(--text); cursor: pointer; margin: 0 6px 6px 0; }
+  .wallet-chip:hover { border-color: var(--accent); }
+  .wallet-chip.active { background: var(--accent); color: #fff; border-color: var(--accent); }
+  .wallet-chip .count { background: rgba(0, 0, 0, 0.25); border-radius: 999px; padding: 0 7px; font-size: 0.78rem; }
   footer { text-align: center; color: var(--muted); font-size: 0.85rem; padding: 32px 16px 40px; max-width: 920px; margin: auto auto 0; }
   footer .contracts { font-size: 0.82rem; margin-top: 8px; }
 </style>
@@ -269,9 +273,21 @@
   <!-- ============ ACTIVITY VIEW ============ -->
   <section class="view" id="view-activity">
     <div class="card">
-      <h2>📊 Recent activity</h2>
-      <p class="sub">Latest on-chain events from the Bull Rome contracts (swaps and liquidity).</p>
-      <button id="activityRefresh" class="small">Refresh</button>
+      <h2>👛 Wallet activity</h2>
+      <p class="sub">Wallets that used the Bull Rome DEX (swaps and liquidity, last 20,000 blocks). Tap a wallet to see only its history, or search any address.</p>
+      <div class="row">
+        <div style="flex:1;">
+          <label for="activitySearch">Filter by wallet address</label>
+          <input id="activitySearch" type="text" placeholder="0x… (leave empty for all wallets)">
+        </div>
+      </div>
+      <div class="row" style="margin-top: 10px;">
+        <button id="activityAllBtn" class="small">All wallets</button>
+        <button id="activityMineBtn" class="small" disabled>My activity</button>
+        <button id="activityRefresh" class="small">Refresh</button>
+      </div>
+      <div id="activitySummary" class="muted" style="margin-top: 12px;"></div>
+      <div id="activityWallets" style="margin-top: 8px;"></div>
       <div id="activityList" style="margin-top: 10px;"><p class="muted">Loading…</p></div>
       <div class="log" id="activityLog"></div>
     </div>
