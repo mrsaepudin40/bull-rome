@@ -1,5 +1,11 @@
 # Bull Rome
 
+[![DEX live](https://img.shields.io/badge/DEX-live-10b981?logo=cloudflare&logoColor=white)](https://apps.bullrome.workers.dev)
+[![Rome Hadrian](https://img.shields.io/badge/Rome_Hadrian-Chain_200010-10b981)](https://explorer.hadrian.testnet.romeprotocol.xyz/)
+[![Contracts verified](https://img.shields.io/badge/contracts-5_verified-10b981)](https://explorer.hadrian.testnet.romeprotocol.xyz/)
+[![Solidity](https://img.shields.io/badge/Solidity-0.8.28_%2F_0.8.39-363636?logo=solidity&logoColor=white)](contracts/)
+[![Arena](https://img.shields.io/badge/Arena-Registered-10b981)](https://arena.mainnet.romeprotocol.xyz/apps/bull-rome)
+
 A trading app on [Rome](https://rome.builders) Hadrian testnet (Chain ID 200010) that
 lets EVM and Solana wallet users trade from one place.
 
@@ -25,10 +31,11 @@ Serve the `web/` folder as-is (`index.html`, `app.js`, `abi.js`).
 Layout follows the clean centered-swap-card style: header with Swap / Pools /
 Activity tabs, Bridge + Explorer links and Connect wallet; one centered swap
 card (You pay → You receive, live price, slippage, gradient Swap button);
-Pools tab for reserves + liquidity; Activity tab for recent on-chain events;
-Bridge tab for Sepolia → Hadrian (Circle CCTP + Rome Bridge API); Vault and
-Price Board panels under the swap card. Every action is a real on-chain call
-and shows its transaction hash. Testnet only.
+Pools tab for reserves + liquidity; Activity tab for wallet history (swaps
+and liquidity per wallet); Bridge tab for Sepolia → Hadrian (Circle CCTP +
+Rome Bridge API). Every action is a real on-chain call
+and shows its transaction hash. Testnet only. (Vault and Price Board exist
+only as on-chain contracts — their panels were removed from the site.)
 
 Full deployment records (tx hashes, blocks, gas used): [`deployments.json`](deployments.json).
 Explorer: https://via-hadrian.testnet.romeprotocol.xyz/
