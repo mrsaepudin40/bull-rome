@@ -140,13 +140,6 @@
   }
   function solscanLink(sig) { return 'https://solscan.io/tx/' + sig + '?cluster=devnet'; }
 
-  function updateLaneLine() {
-    var el = $('laneLine');
-    if (!el) return;
-    el.textContent = activeLane === 'solana'
-      ? '◎ Solana lane — swaps are signed by your Solana wallet (synthetic ' + shortAddr(solSynthetic) + ')'
-      : 'EVM lane (MetaMask) — connect a Solana wallet to use the Solana lane';
-  }
 
   async function connectSolana() {
     if (!window.RomeSDK) { log('connectLog', 'Solana lane SDK failed to load (rome-sdk.bundle.js). Check the file is deployed.', 'err'); return; }
@@ -165,7 +158,6 @@
       $('solSyntheticAddr').textContent = shortAddr(solSynthetic);
       $('connectSolBtn').textContent = '◎ ' + shortAddr(solPubkey.toBase58());
       $('connectSolBtn').title = 'Klik untuk disconnect';
-      updateLaneLine();
       updateSwapMainBtn();
       log('connectLog', 'Solana wallet connected: ' + solPubkey.toBase58() + ' → synthetic ' + solSynthetic + (provider.isPhantom ? ' (Phantom)' : provider.isSolflare ? ' (Solflare)' : ''), 'ok');
       await refreshSolWallet();
@@ -435,7 +427,6 @@
       account = accounts[0];
       signer = await browserProvider.getSigner();
       activeLane = 'evm';
-      updateLaneLine();
       $('walletStrip').classList.add('show');
       $('walletAddr').textContent = shortAddr(account);
       $('connectBtn').textContent = shortAddr(account);
@@ -468,7 +459,6 @@
     try { if (browserProvider) await browserProvider.send('wallet_revokePermissions', [{ eth_accounts: {} }]); } catch (e) { /* not supported — local forget below is enough */ }
     account = null; signer = null;
     if (solPubkey) activeLane = 'solana';
-    updateLaneLine();
     $('walletStrip').classList.remove('show');
     $('connectBtn').textContent = 'Connect wallet';
     $('connectBtn').title = '';
@@ -486,7 +476,6 @@
     try { if (solWallet && solWallet.disconnect) await solWallet.disconnect(); } catch (e) { /* local forget below is enough */ }
     solWallet = null; solPubkey = null; solSynthetic = null; solConn = null;
     activeLane = 'evm';
-    updateLaneLine();
     $('solWalletStrip').classList.remove('show');
     $('connectSolBtn').textContent = '◎ Connect Solana';
     $('connectSolBtn').title = '';
