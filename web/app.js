@@ -156,7 +156,7 @@
       $('solWalletStrip').classList.add('show');
       $('solWalletAddr').textContent = shortAddr(solPubkey.toBase58());
       $('solSyntheticAddr').textContent = shortAddr(solSynthetic);
-      $('connectSolBtn').textContent = '◎ ' + shortAddr(solPubkey.toBase58());
+      $('connectSolBtn').textContent = shortAddr(solPubkey.toBase58());
       $('connectSolBtn').title = 'Klik untuk disconnect';
       updateSwapMainBtn();
       log('connectLog', 'Solana wallet connected: ' + solPubkey.toBase58() + ' → synthetic ' + solSynthetic + (provider.isPhantom ? ' (Phantom)' : provider.isSolflare ? ' (Solflare)' : ''), 'ok');
@@ -460,7 +460,7 @@
     account = null; signer = null;
     if (solPubkey) activeLane = 'solana';
     $('walletStrip').classList.remove('show');
-    $('connectBtn').textContent = 'Connect wallet';
+    $('connectBtn').textContent = 'Connect Wallet';
     $('connectBtn').title = '';
     ['bridgeBtn', 'addLpBtn', 'removeLpBtn', 'activityMineBtn']
       .forEach(function (id) { $(id).disabled = true; });
@@ -477,7 +477,7 @@
     solWallet = null; solPubkey = null; solSynthetic = null; solConn = null;
     activeLane = 'evm';
     $('solWalletStrip').classList.remove('show');
-    $('connectSolBtn').textContent = '◎ Connect Solana';
+    $('connectSolBtn').textContent = 'Connect Solana';
     $('connectSolBtn').title = '';
     updateSwapMainBtn();
     log('connectLog', 'Solana wallet disconnected.', 'ok');
@@ -562,7 +562,7 @@
       btn.disabled = false;
       return;
     }
-    if (!account) { btn.textContent = 'Connect wallet'; btn.disabled = false; return; }
+    if (!account) { btn.textContent = 'Connect Wallet'; btn.disabled = false; return; }
     btn.textContent = 'Swap ' + paySym + ' → ' + recvSym;
     btn.disabled = false;
   }
@@ -974,7 +974,7 @@
       account = accs[0] || null;
       if (account) { connect(); } else {
         $('walletStrip').classList.remove('show');
-        $('connectBtn').textContent = 'Connect wallet';
+        $('connectBtn').textContent = 'Connect Wallet';
         updateSwapMainBtn();
       }
     });
