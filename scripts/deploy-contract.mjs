@@ -25,7 +25,14 @@ console.log('Nonce:', await provider.getTransactionCount(signer.address));
 
 const { abi, bytecode } = JSON.parse(fs.readFileSync(`build/${name}.json`, 'utf8'));
 const factory = new ethers.ContractFactory(abi, bytecode, signer);
-const deployTx = await factory.getDeployTransaction();
+let deployTx;
+if (name === 'BullPool') {
+  const { address: bullToken } = JSON.parse(fs.readFileSync('build/BullToken-deployment.json', 'utf8'));
+  console.log('BullPool constructor arg (BullToken):', bullToken);
+  deployTx = await factory.getDeployTransaction(bullToken);
+} else {
+  deployTx = await factory.getDeployTransaction();
+}
 deployTx.from = signer.address;
 const gas = await provider.estimateGas(deployTx);
 const gasLimit = (gas * 13n) / 10n;
@@ -57,6 +64,16 @@ if (name === 'HelloRome') {
   await tx.wait();
   calls.priceOf = (await contract.priceOf('ROME/USDC')).toString();
   calls.quoteCount = (await contract.quoteCount()).toString();
+} else if (name === 'BullToken') {
+  calls.name = await contract.name();
+  calls.symbol = await contract.symbol();
+  calls.totalSupply = ethers.formatUnits(await contract.totalSupply(), 18);
+  calls.balanceOfDeployer = ethers.formatUnits(await contract.balanceOf(signer.address), 18);
+} else if (name === 'BullPool') {
+  const [rUsdc, rBull] = await contract.getReserves();
+  calls.reserveUSDC = ethers.formatUnits(rUsdc, 18);
+  calls.reserveBULL = ethers.formatUnits(rBull, 18);
+  calls.totalShares = (await contract.totalShares()).toString();
 }
 console.log('Smoke-test calls:', JSON.stringify(calls));
 

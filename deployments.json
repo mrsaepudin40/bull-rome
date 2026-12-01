@@ -1,1 +1,80 @@
-{"chainId":200010,"contracts":[{"address":"0xA2d1ef9180812ef1f8E848EF1e02f1FDBcfDAE79","block":528133704,"deployTx":"0x79bda5e89f4f93d3b55152964c23cd8e9e0114f18e835813789e2348340f2d73","deployedAt":"2026-12-01","gasUsed":"6648351","name":"HelloRome"},{"address":"0x0Be720a04546fb4A94b3dA7e8B5dAc9FB05115af","block":528237430,"deployTx":"0xc477c3f5129f42ba8419e35d40b4a1517a722f6b1f81cf2462b64f8ba6aec1ff","deployedAt":"2026-12-01","gasUsed":"7711826","name":"BullVault","smokeTest":{"balanceOfDeployer":"0.01","depositTx":"0x901f30575257aa3f08bed496da311d055242292601fac833dc4129cf4c51609a","totalDeposited":"0.01"}},{"address":"0x0255209Dc9EA7f652DFB105811DfD5DA4b69d839","block":528237464,"deployTx":"0xf1f73b21b612cf3c67d04c8c965178e6db08fc784307aea189e91b3a40e00f8e","deployedAt":"2026-12-01","gasUsed":"5693026","name":"BullBoard","smokeTest":{"postQuoteTx":"0x4dcaaca80caf1657d30f1e659b567282471c89f03ff83b67c03ef6dae468d585","priceOfROMEUSDC":"1000000","quoteCount":"1"}}],"deployer":"0xb8dce4df4d857286dcf04a80c86b1a5e20c51219","explorer":"https://via-hadrian.testnet.romeprotocol.xyz/","network":"Hadrian","rpc":"https://hadrian.testnet.romeprotocol.xyz/"}
+{
+  "chainId": 200010,
+  "contracts": [
+    {
+      "address": "0xA2d1ef9180812ef1f8E848EF1e02f1FDBcfDAE79",
+      "block": 528133704,
+      "deployTx": "0x79bda5e89f4f93d3b55152964c23cd8e9e0114f18e835813789e2348340f2d73",
+      "deployedAt": "2026-12-01",
+      "gasUsed": "6648351",
+      "name": "HelloRome"
+    },
+    {
+      "address": "0x0Be720a04546fb4A94b3dA7e8B5dAc9FB05115af",
+      "block": 528237430,
+      "deployTx": "0xc477c3f5129f42ba8419e35d40b4a1517a722f6b1f81cf2462b64f8ba6aec1ff",
+      "deployedAt": "2026-12-01",
+      "gasUsed": "7711826",
+      "name": "BullVault",
+      "smokeTest": {
+        "balanceOfDeployer": "0.01",
+        "depositTx": "0x901f30575257aa3f08bed496da311d055242292601fac833dc4129cf4c51609a",
+        "totalDeposited": "0.01"
+      }
+    },
+    {
+      "address": "0x0255209Dc9EA7f652DFB105811DfD5DA4b69d839",
+      "block": 528237464,
+      "deployTx": "0xf1f73b21b612cf3c67d04c8c965178e6db08fc784307aea189e91b3a40e00f8e",
+      "deployedAt": "2026-12-01",
+      "gasUsed": "5693026",
+      "name": "BullBoard",
+      "smokeTest": {
+        "postQuoteTx": "0x4dcaaca80caf1657d30f1e659b567282471c89f03ff83b67c03ef6dae468d585",
+        "priceOfROMEUSDC": "1000000",
+        "quoteCount": "1"
+      }
+    },
+    {
+      "name": "BullToken",
+      "address": "0xaC59e20d1fE4c88d50f892aB36d11Ea8d686f2D6",
+      "deployTx": "0x27569c583af40f680c147bc88f5164cba38d503b5e85c528dde66869caf65380",
+      "block": 528241490,
+      "gasUsed": "11471026",
+      "deployedAt": "2026-12-01",
+      "smokeTest": {
+        "name": "Bull Rome",
+        "symbol": "BULL",
+        "totalSupply": "1000000.0",
+        "balanceOfDeployer": "1000000.0"
+      }
+    },
+    {
+      "name": "BullPool",
+      "address": "0x6965E94A071eA1AF1e973a2AcCd7F73644677733",
+      "deployTx": "0xa85cf6599dc35b421a9b1a9a8f5066d36c239294e9ac73d4a0b1a1d2f6f50785",
+      "block": 528241520,
+      "gasUsed": "21294501",
+      "deployedAt": "2026-12-01",
+      "smokeTest": {
+        "reserveUSDC": "0.0",
+        "reserveBULL": "0.0",
+        "totalShares": "0"
+      },
+      "seed": {
+        "approveTx": "0x9d9eaf29c047807a08a0687db1311c343946ce1abf94bdfe9af97df52a773da0",
+        "addLiquidityTx": "0xce46f53d9e905a9367df95d66cdef5240aa19121bf3465c00c2a79642c53091e",
+        "block": 528241566,
+        "usdcAdded": "5",
+        "bullAdded": "5000",
+        "reserveUSDC": "5.0",
+        "reserveBULL": "5000.0",
+        "lpShares": "158113883008418966599"
+      }
+    }
+  ],
+  "deployer": "0xb8dce4df4d857286dcf04a80c86b1a5e20c51219",
+  "explorer": "https://via-hadrian.testnet.romeprotocol.xyz/",
+  "network": "Hadrian",
+  "rpc": "https://hadrian.testnet.romeprotocol.xyz/"
+}

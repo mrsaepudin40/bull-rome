@@ -13,6 +13,22 @@ program. Testnet only — no real money, no mainnet.
 | HelloRome | `0xA2d1ef9180812ef1f8E848EF1e02f1FDBcfDAE79` | Greeting counter — first deploy, proves the Rome stack works |
 | BullVault | `0x0Be720a04546fb4A94b3dA7e8B5dAc9FB05115af` | Deposit/withdraw test USDC vault, tracks trader balances |
 | BullBoard | `0x0255209Dc9EA7f652DFB105811DfD5DA4b69d839` | Price board — post and read quotes like `ROME/USDC` |
+| BullToken | `0xaC59e20d1fE4c88d50f892aB36d11Ea8d686f2D6` | "Bull Rome" (BULL) test token, fixed supply 1,000,000 |
+| BullPool | `0x6965E94A071eA1AF1e973a2AcCd7F73644677733` | Constant-product AMM: test USDC ↔ BULL, 0.3% fee, seeded 5 USDC + 5,000 BULL (1 BULL = 0.001 USDC) |
+
+## DEX frontend (`web/`)
+
+Static site, no build step — plain HTML + JS + ethers v6 from CDN. Deploy target:
+**Cloudflare Workers Static Assets** (Thirdsweb account), e.g. `apps.bullrome.workers.dev`.
+Serve the `web/` folder as-is (`index.html`, `app.js`, `abi.js`).
+
+Layout follows the clean centered-swap-card style: header with Swap / Pools /
+Activity tabs, Bridge + Explorer links and Connect wallet; one centered swap
+card (You pay → You receive, live price, slippage, gradient Swap button);
+Pools tab for reserves + liquidity; Activity tab for recent on-chain events;
+Bridge tab for Sepolia → Hadrian (Circle CCTP + Rome Bridge API); Vault and
+Price Board panels under the swap card. Every action is a real on-chain call
+and shows its transaction hash. Testnet only.
 
 Full deployment records (tx hashes, blocks, gas used): [`deployments.json`](deployments.json).
 Explorer: https://via-hadrian.testnet.romeprotocol.xyz/
