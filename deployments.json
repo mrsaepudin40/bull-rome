@@ -1,80 +1,138 @@
 {
-  "chainId": 200010,
-  "contracts": [
-    {
-      "address": "0xA2d1ef9180812ef1f8E848EF1e02f1FDBcfDAE79",
-      "block": 528133704,
-      "deployTx": "0x79bda5e89f4f93d3b55152964c23cd8e9e0114f18e835813789e2348340f2d73",
-      "deployedAt": "2026-12-01",
-      "gasUsed": "6648351",
-      "name": "HelloRome"
-    },
-    {
-      "address": "0x0Be720a04546fb4A94b3dA7e8B5dAc9FB05115af",
-      "block": 528237430,
-      "deployTx": "0xc477c3f5129f42ba8419e35d40b4a1517a722f6b1f81cf2462b64f8ba6aec1ff",
-      "deployedAt": "2026-12-01",
-      "gasUsed": "7711826",
-      "name": "BullVault",
-      "smokeTest": {
-        "balanceOfDeployer": "0.01",
-        "depositTx": "0x901f30575257aa3f08bed496da311d055242292601fac833dc4129cf4c51609a",
-        "totalDeposited": "0.01"
-      }
-    },
-    {
-      "address": "0x0255209Dc9EA7f652DFB105811DfD5DA4b69d839",
-      "block": 528237464,
-      "deployTx": "0xf1f73b21b612cf3c67d04c8c965178e6db08fc784307aea189e91b3a40e00f8e",
-      "deployedAt": "2026-12-01",
-      "gasUsed": "5693026",
-      "name": "BullBoard",
-      "smokeTest": {
-        "postQuoteTx": "0x4dcaaca80caf1657d30f1e659b567282471c89f03ff83b67c03ef6dae468d585",
-        "priceOfROMEUSDC": "1000000",
-        "quoteCount": "1"
-      }
-    },
-    {
-      "name": "BullToken",
-      "address": "0xaC59e20d1fE4c88d50f892aB36d11Ea8d686f2D6",
-      "deployTx": "0x27569c583af40f680c147bc88f5164cba38d503b5e85c528dde66869caf65380",
-      "block": 528241490,
-      "gasUsed": "11471026",
-      "deployedAt": "2026-12-01",
-      "smokeTest": {
-        "name": "Bull Rome",
-        "symbol": "BULL",
-        "totalSupply": "1000000.0",
-        "balanceOfDeployer": "1000000.0"
-      }
-    },
-    {
-      "name": "BullPool",
-      "address": "0x6965E94A071eA1AF1e973a2AcCd7F73644677733",
-      "deployTx": "0xa85cf6599dc35b421a9b1a9a8f5066d36c239294e9ac73d4a0b1a1d2f6f50785",
-      "block": 528241520,
-      "gasUsed": "21294501",
-      "deployedAt": "2026-12-01",
-      "smokeTest": {
-        "reserveUSDC": "0.0",
-        "reserveBULL": "0.0",
-        "totalShares": "0"
-      },
-      "seed": {
-        "approveTx": "0x9d9eaf29c047807a08a0687db1311c343946ce1abf94bdfe9af97df52a773da0",
-        "addLiquidityTx": "0xce46f53d9e905a9367df95d66cdef5240aa19121bf3465c00c2a79642c53091e",
-        "block": 528241566,
-        "usdcAdded": "5",
-        "bullAdded": "5000",
-        "reserveUSDC": "5.0",
-        "reserveBULL": "5000.0",
-        "lpShares": "158113883008418966599"
-      }
-    }
-  ],
-  "deployer": "0xb8dce4df4d857286dcf04a80c86b1a5e20c51219",
-  "explorer": "https://via-hadrian.testnet.romeprotocol.xyz/",
-  "network": "Hadrian",
-  "rpc": "https://hadrian.testnet.romeprotocol.xyz/"
+ "chainId": 200010,
+ "contracts": [
+  {
+   "address": "0xA2d1ef9180812ef1f8E848EF1e02f1FDBcfDAE79",
+   "block": 528133704,
+   "deployTx": "0x79bda5e89f4f93d3b55152964c23cd8e9e0114f18e835813789e2348340f2d73",
+   "deployedAt": "2026-12-01",
+   "gasUsed": "6648351",
+   "name": "HelloRome"
+  },
+  {
+   "address": "0x0Be720a04546fb4A94b3dA7e8B5dAc9FB05115af",
+   "block": 528237430,
+   "deployTx": "0xc477c3f5129f42ba8419e35d40b4a1517a722f6b1f81cf2462b64f8ba6aec1ff",
+   "deployedAt": "2026-12-01",
+   "gasUsed": "7711826",
+   "name": "BullVault",
+   "smokeTest": {
+    "balanceOfDeployer": "0.01",
+    "depositTx": "0x901f30575257aa3f08bed496da311d055242292601fac833dc4129cf4c51609a",
+    "totalDeposited": "0.01"
+   }
+  },
+  {
+   "address": "0x0255209Dc9EA7f652DFB105811DfD5DA4b69d839",
+   "block": 528237464,
+   "deployTx": "0xf1f73b21b612cf3c67d04c8c965178e6db08fc784307aea189e91b3a40e00f8e",
+   "deployedAt": "2026-12-01",
+   "gasUsed": "5693026",
+   "name": "BullBoard",
+   "smokeTest": {
+    "postQuoteTx": "0x4dcaaca80caf1657d30f1e659b567282471c89f03ff83b67c03ef6dae468d585",
+    "priceOfROMEUSDC": "1000000",
+    "quoteCount": "1"
+   }
+  },
+  {
+   "name": "BullToken",
+   "address": "0xaC59e20d1fE4c88d50f892aB36d11Ea8d686f2D6",
+   "deployTx": "0x27569c583af40f680c147bc88f5164cba38d503b5e85c528dde66869caf65380",
+   "block": 528241490,
+   "gasUsed": "11471026",
+   "deployedAt": "2026-12-01",
+   "smokeTest": {
+    "name": "Bull Rome",
+    "symbol": "BULL",
+    "totalSupply": "1000000.0",
+    "balanceOfDeployer": "1000000.0"
+   }
+  },
+  {
+   "name": "BullPool",
+   "address": "0x6965E94A071eA1AF1e973a2AcCd7F73644677733",
+   "deployTx": "0xa85cf6599dc35b421a9b1a9a8f5066d36c239294e9ac73d4a0b1a1d2f6f50785",
+   "block": 528241520,
+   "gasUsed": "21294501",
+   "deployedAt": "2026-12-01",
+   "smokeTest": {
+    "reserveUSDC": "0.0",
+    "reserveBULL": "0.0",
+    "totalShares": "0"
+   },
+   "seed": {
+    "approveTx": "0x9d9eaf29c047807a08a0687db1311c343946ce1abf94bdfe9af97df52a773da0",
+    "addLiquidityTx": "0xce46f53d9e905a9367df95d66cdef5240aa19121bf3465c00c2a79642c53091e",
+    "block": 528241566,
+    "usdcAdded": "5",
+    "bullAdded": "5000",
+    "reserveUSDC": "5.0",
+    "reserveBULL": "5000.0",
+    "lpShares": "158113883008418966599"
+   }
+  },
+  {
+   "address": "0xC53C4Cb68fe8b23BAFfF74a53465b2aceB065254",
+   "block": 528375968,
+   "deployTx": "0xa19849a00539140b238c707a025edce0da095321d665e7809e0438ccb168bb92",
+   "deployedAt": "2026-12-02",
+   "gasUsed": "11471026",
+   "name": "TestToken-TSOL",
+   "note": "Synthetic 'Test SOL' (stand-in for real wSOL until bridged from Solana). Supply 1,000,000."
+  },
+  {
+   "address": "0x4eEBB0cd7486371f9f0E3134380C949c7e9934d9",
+   "block": 528376006,
+   "deployTx": "0xca691678d96f6e331cd21560b86b65aa39bfaee9330c9a93c9e13159bd3d6d07",
+   "deployedAt": "2026-12-02",
+   "gasUsed": "11471026",
+   "name": "TestToken-TUSDC",
+   "note": "Synthetic 'Test USDC' (stand-in for real wUSDC until bridged from Solana). Supply 1,000,000."
+  },
+  {
+   "address": "0x1d5ce4bf9d235E8eCf50102A2E8BFBEAb989b5b3",
+   "block": 528376056,
+   "deployTx": "0x2cb2718055d61a0f3e3a0c69f2dd559f7056d2e547f2584da2fff54fb07e779f",
+   "deployedAt": "2026-12-02",
+   "gasUsed": "21294501",
+   "name": "BullPool-TSOL",
+   "seed": {
+    "usdc": "2",
+    "token": "200 TSOL",
+    "addLiquidityTx": "0x16236e217bbd0aeefb5f2b4e86cea90048f4dbb6d7ce40035f63c3ee9285689a"
+   }
+  },
+  {
+   "address": "0x4eF9C8265a34def866CCd445d59C9f8D26ece319",
+   "block": 528376084,
+   "deployTx": "0xd396a10291221d695ad7c5bd212eaaff05f16678742f3fccdde23576b504b4c3",
+   "deployedAt": "2026-12-02",
+   "gasUsed": "21294501",
+   "name": "BullPool-TUSDC",
+   "seed": {
+    "usdc": "2",
+    "token": "2 TUSDC",
+    "addLiquidityTx": "0x1971c8b254aeb54392c15809024cf7c757e4cf7d125358d4806f2c43f1f930c5"
+   }
+  },
+  {
+   "address": "0xA2F48d419A78751D56F8198A5aD8F8a48d85EEEa",
+   "block": 528379704,
+   "deployTx": "0x8ed8f6d99fa3f734137f02488819d2208e4438c91d79b2cee51359f9a8d24ac7",
+   "deployedAt": "2026-12-02",
+   "gasUsed": "21294501",
+   "name": "BullPool-WETH",
+   "seed": {
+    "usdc": "2",
+    "token": "0.02 wETH (real Rome wrapper, bridged via Wormhole)",
+    "addLiquidityTx": "0x8a511ede530e5c77b7aa897024670387d5f268291029629649442adb10c199de"
+   },
+   "note": "Real wETH needs a one-time SPL grant per wallet (approve_spl on Helper precompile 0xFF..09) before transfer/transferFrom works; deployer grant tx 0xe17d3f780b6634e6c9f0ea3069d68c02ae994ad3d1776165b85dbe4eb655379c."
+  }
+ ],
+ "deployer": "0xb8dce4df4d857286dcf04a80c86b1a5e20c51219",
+ "explorer": "https://via-hadrian.testnet.romeprotocol.xyz/",
+ "network": "Hadrian",
+ "rpc": "https://hadrian.testnet.romeprotocol.xyz/"
 }

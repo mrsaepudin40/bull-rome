@@ -106,6 +106,16 @@
   .token-pill .dot { width: 20px; height: 20px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-size: 0.8rem; }
   .dot.usdc { background: #2775ca; }
   .dot.bull { background: linear-gradient(135deg, #10b981, #6ee7b7); }
+  .dot.weth { background: #627eea; }
+  .dot.tsol { background: linear-gradient(135deg, #9945FF, #14F195); }
+  .dot.tusdc { background: #26a17b; }
+  .token-sel-wrap { display: flex; align-items: center; gap: 6px; background: var(--card2); border: 1px solid var(--border); color: var(--text); border-radius: 999px; padding: 7px 12px; font-weight: 700; font-size: 0.95rem; }
+  .token-sel-wrap .dot { width: 20px; height: 20px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-size: 0.8rem; flex: none; }
+  select.token-sel { background: transparent; border: none; color: var(--text); font-weight: 700; font-size: 0.95rem; padding: 0; margin: 0; cursor: pointer; width: auto; min-width: 0; }
+  select.token-sel option { background: var(--card2); color: var(--text); }
+  .pool-row { display: flex; justify-content: space-between; gap: 10px; padding: 9px 0; border-bottom: 1px dashed #143322; font-size: 0.92rem; flex-wrap: wrap; }
+  .pool-row:last-child { border-bottom: none; }
+  .pool-row .muted { font-size: 0.82rem; }
   .pay-meta { display: flex; justify-content: space-between; font-size: 0.85rem; color: var(--muted); margin-top: 6px; }
   .pay-meta button { background: none; border: none; color: var(--accent2); font-size: 0.85rem; cursor: pointer; padding: 0; margin: 0; font-weight: 700; }
   .flip-row { display: flex; justify-content: center; margin: -8px 0; position: relative; z-index: 1; }
@@ -211,7 +221,13 @@
         <label>You pay</label>
         <div class="pay-row">
           <input id="payAmount" type="number" min="0" step="0.000001" placeholder="0.0">
-          <button class="token-pill" id="payTokenBtn" type="button"><span class="dot usdc">$</span><span id="payTokenSym">USDC</span> ▾</button>
+          <span class="token-sel-wrap"><span class="dot usdc" id="payDot">$</span><select id="payTokenSel" class="token-sel">
+            <option value="USDC">USDC</option>
+            <option value="BULL">BULL</option>
+            <option value="wETH">wETH</option>
+            <option value="TSOL">TSOL ★</option>
+            <option value="TUSDC">TUSDC ★</option>
+          </select></span>
         </div>
         <div class="pay-meta"><span>Balance: <span id="payBalance">—</span></span><button id="maxBtn" type="button">MAX</button></div>
       </div>
@@ -220,7 +236,13 @@
         <label>You receive</label>
         <div class="pay-row">
           <input id="receiveAmount" type="text" readonly placeholder="0.0" style="color: var(--accent2);">
-          <button class="token-pill" id="receiveTokenBtn" type="button"><span class="dot bull">🐂</span><span id="receiveTokenSym">BULL</span> ▾</button>
+          <span class="token-sel-wrap"><span class="dot bull" id="receiveDot">🐂</span><select id="receiveTokenSel" class="token-sel">
+            <option value="USDC">USDC</option>
+            <option value="BULL" selected>BULL</option>
+            <option value="wETH">wETH</option>
+            <option value="TSOL">TSOL ★</option>
+            <option value="TUSDC">TUSDC ★</option>
+          </select></span>
         </div>
         <div class="pay-meta"><span>Balance: <span id="receiveBalance">—</span></span><span id="receiveUsdNote"></span></div>
       </div>
@@ -232,7 +254,7 @@
       <button class="btn-main" id="swapMainBtn">Connect wallet</button>
       <div class="log" id="swapLog"></div>
     </div>
-    <p class="note">Swaps run on the BullPool contract with a 0.3% fee. Testnet only — test USDC and BULL have no real value.</p>
+    <p class="note">Swaps run on the BullPool contracts with a 0.3% fee. Multi-token: USDC ↔ BULL, wETH, TSOL, TUSDC — one side is always USDC. ★ TSOL/TUSDC are synthetic test tokens, not real SOL/USDC. wETH is Rome's real SPL wrapper: selling wETH or adding wETH liquidity needs a one-time on-chain grant (the app asks once, then it sticks). Testnet only — nothing here has real value.</p>
     <div class="log" id="connectLog"></div>
 
   </section>
@@ -240,20 +262,27 @@
   <!-- ============ POOLS VIEW ============ -->
   <section class="view" id="view-pools">
     <div class="card">
-      <h2>💧 BullPool — USDC / BULL</h2>
-      <p class="sub">Constant-product pool, 0.3% fee on swaps. Add liquidity to earn a share of the fees.</p>
-      <div class="stat"><span>Reserves</span><b><span id="poolUsdc">—</span> USDC / <span id="poolBull">—</span> BULL</b></div>
-      <div class="stat"><span>Price</span><b>1 BULL ≈ <span id="poolPrice">—</span> USDC</b></div>
+      <h2>💧 Pools — USDC pairs</h2>
+      <p class="sub">Constant-product pools, 0.3% fee on swaps. Add liquidity to earn a share of the fees. ★ TSOL / TUSDC are synthetic test tokens (clearly labeled) — real wSOL/wUSDC need a Solana wallet bridge.</p>
+      <label for="lpPoolSel">Pool</label>
+      <select id="lpPoolSel">
+        <option value="BULL">USDC / BULL</option>
+        <option value="wETH">USDC / wETH</option>
+        <option value="TSOL">USDC / TSOL ★</option>
+        <option value="TUSDC">USDC / TUSDC ★</option>
+      </select>
+      <div class="stat"><span>Reserves</span><b><span id="poolUsdc">—</span> USDC / <span id="poolBull">—</span> <span id="poolTokenSym">BULL</span></b></div>
+      <div class="stat"><span>Price</span><b>1 <span id="poolTokenSym2">BULL</span> ≈ <span id="poolPrice">—</span> USDC</b></div>
       <div class="stat"><span>My LP shares</span><b id="lpShares">—</b></div>
       <div class="stat"><span>Total LP shares</span><b id="lpTotal">—</b></div>
-      <div class="stat"><span>Your BULL</span><b id="swapBullBal">—</b></div>
+      <div class="stat"><span>Your <span id="lpTokenSym">BULL</span></span><b id="swapBullBal">—</b></div>
       <div class="row" style="margin-top: 10px;">
         <div>
           <label for="lpUsdc">USDC amount</label>
           <input id="lpUsdc" type="number" min="0" step="0.01" placeholder="1">
         </div>
         <div>
-          <label for="lpBull">BULL amount</label>
+          <label for="lpBull"><span id="lpBullLabel">BULL</span> amount</label>
           <input id="lpBull" type="number" min="0" step="1" placeholder="1000">
         </div>
       </div>
@@ -262,6 +291,8 @@
       <input id="lpRemove" type="number" min="0" step="1" placeholder="0">
       <button id="removeLpBtn" class="secondary" disabled>Remove liquidity</button>
       <div class="log" id="lpLog"></div>
+      <h2 style="margin-top: 18px;">📊 All pools</h2>
+      <div id="poolList"><p class="muted">Loading…</p></div>
     </div>
     <div class="card">
       <h2>📜 Contracts (Hadrian)</h2>
@@ -315,10 +346,13 @@
 </main>
 
 <footer>
-  Bull Rome — testnet DEX on Rome Hadrian (Chain ID 200010). Swaps run on the BullPool contract. Testnet only — no real value.
+  Bull Rome — testnet DEX on Rome Hadrian (Chain ID 200010). Swaps run on the BullPool contracts. Testnet only — no real value.
   <div class="contracts">
     BullPool <a class="mono" href="https://via-hadrian.testnet.romeprotocol.xyz/address/0x6965E94A071eA1AF1e973a2AcCd7F73644677733" target="_blank" rel="noopener">0x6965…7733</a>
     · BullToken <a class="mono" href="https://via-hadrian.testnet.romeprotocol.xyz/address/0xaC59e20d1fE4c88d50f892aB36d11Ea8d686f2D6" target="_blank" rel="noopener">0xaC59…f2D6</a>
+    · Pool-WETH <a class="mono" href="https://via-hadrian.testnet.romeprotocol.xyz/address/0xA2F48d419A78751D56F8198A5aD8F8a48d85EEEa" target="_blank" rel="noopener">0xA2F4…EEEa</a>
+    · Pool-TSOL <a class="mono" href="https://via-hadrian.testnet.romeprotocol.xyz/address/0x1d5ce4bf9d235E8eCf50102A2E8BFBEAb989b5b3" target="_blank" rel="noopener">0x1d5c…b5b3</a>
+    · Pool-TUSDC <a class="mono" href="https://via-hadrian.testnet.romeprotocol.xyz/address/0x4eF9C8265a34def866CCd445d59C9f8D26ece319" target="_blank" rel="noopener">0x4eF9…e319</a>
     · <a href="https://arena.mainnet.romeprotocol.xyz/apps/bull-rome" target="_blank" rel="noopener">Arena app</a>
     · <a href="https://github.com/mrsaepudin40/bull-rome" target="_blank" rel="noopener">GitHub</a>
     · <a href="https://via-hadrian.testnet.romeprotocol.xyz/" target="_blank" rel="noopener">Hadrian explorer</a>

@@ -42,9 +42,64 @@
   var browserProvider = null;
   var signer = null;
   var account = null;
-  var swapDir = 'usdc-bull'; // or 'bull-usdc'
+  var paySym = 'USDC'; // swap "you pay" token
+  var recvSym = 'BULL'; // swap "you receive" token (one side is always USDC)
+  var lpPoolSym = 'BULL'; // pools view: selected pool token
   var bridgePollTimer = null;
-  var walletBalances = { usdc: null, bull: null };
+  var walletBalances = { USDC: null, BULL: null, wETH: null, TSOL: null, TUSDC: null };
+
+  // ---------- token registry (all pools are USDC-based) ----------
+  // wETH is the real Rome wrapper (bridged via Wormhole); TSOL/TUSDC are
+  // synthetic test tokens, clearly labeled, until real wSOL/wUSDC are bridged.
+  var TOKENS = {
+    USDC:  { symbol: 'USDC',  address: null,            decimals: 18, pool: null,              dot: 'usdc',  dotChar: '$',  synthetic: false },
+    BULL:  { symbol: 'BULL',  address: ADDR.BullToken,  decimals: 18, pool: ADDR.BullPool,     dot: 'bull',  dotChar: '🐂', synthetic: false },
+    wETH:  { symbol: 'wETH',  address: ADDR.WETH,       decimals: 8,  pool: ADDR.BullPoolWETH, dot: 'weth',  dotChar: 'Ξ',  synthetic: false },
+    TSOL:  { symbol: 'TSOL',  address: ADDR.TSOL,       decimals: 18, pool: ADDR.BullPoolTSOL, dot: 'tsol',  dotChar: '◎',  synthetic: true },
+    TUSDC: { symbol: 'TUSDC', address: ADDR.TUSDC,      decimals: 18, pool: ADDR.BullPoolTUSDC, dot: 'tusdc', dotChar: '$',  synthetic: true },
+  };
+  var POOL_SYMS = ['BULL', 'wETH', 'TSOL', 'TUSDC'];
+  function tokenFor(sym) { return TOKENS[sym]; }
+  function poolFor(sym) { // pool contract for a non-USDC token
+    var t = TOKENS[sym];
+    if (!t || !t.pool) return null;
+    return new ethers.Contract(t.pool, ABI.BullPool, readProvider);
+  }
+  function poolForSigner(sym) {
+    var t = TOKENS[sym];
+    if (!t || !t.pool) return null;
+    return new ethers.Contract(t.pool, ABI.BullPool, signer);
+  }
+  function tokenContract(sym, runner) {
+    var t = TOKENS[sym];
+    if (!t || !t.address) return null;
+    return new ethers.Contract(t.address, ABI.BullToken, runner || readProvider);
+  }
+  function otherToken() { return paySym === 'USDC' ? recvSym : paySym; }
+
+  // ---------- Rome SPL wrapper one-time grant (wETH only) ----------
+  // The real wETH wrapper moves a user's tokens as its SPL delegate. Without
+  // this grant every transfer/transferFrom reverts with SPL error 0x4
+  // (OwnerMismatch) — see docs.rome.builders/core-concepts/token-interop.
+  // The grant is one call to the HelperProgram precompile (0xFF..09):
+  // approve_spl(wrapper, 2^64-1, mint). Check with isEnabled(user).
+  var HELPER_PRECOMPILE = '0xFF00000000000000000000000000000000000009';
+  var HELPER_ABI = ['function approve_spl(address spender, uint64 amount, bytes32 mint) external'];
+  var WRAPPER_ABI = [
+    'function isEnabled(address user) view returns (bool)',
+    'function mint_id() view returns (bytes32)',
+  ];
+  async function ensureWrapperGrant(sym, logId) {
+    if (sym !== 'wETH' || !account) return;
+    var wrap = new ethers.Contract(ADDR.WETH, WRAPPER_ABI, readProvider);
+    if (await wrap.isEnabled(account)) return;
+    var mint = await wrap.mint_id();
+    log(logId, 'wETH needs a one-time on-chain grant (Rome SPL wrapper) — approve in your wallet…');
+    var helper = new ethers.Contract(HELPER_PRECOMPILE, HELPER_ABI, signer);
+    await sendAndWait(
+      helper.approve_spl(ADDR.WETH, 18446744073709551615n, mint, { gasLimit: 500000 }),
+      logId, 'Enable wETH (one-time grant)');
+  }
 
   function $(id) { return document.getElementById(id); }
   function log(el, msg, cls) {
@@ -56,8 +111,8 @@
     box.appendChild(line);
     box.scrollTop = box.scrollHeight;
   }
-  function fmt(v, dp) {
-    var n = Number(ethers.formatUnits(v, 18));
+  function fmt(v, dp, decimals) {
+    var n = Number(ethers.formatUnits(v, decimals == null ? 18 : decimals));
     return n.toLocaleString('en-US', { maximumFractionDigits: dp == null ? 6 : dp });
   }
   function fmt6(v) { return (Number(v) / 1e6).toLocaleString('en-US', { maximumFractionDigits: 6 }); }
@@ -99,38 +154,75 @@
   // ---------- read-only refresh (works without a wallet) ----------
   async function refreshPublic() {
     try {
-      var pool = c('BullPool');
+      var tok = tokenFor(lpPoolSym);
+      var pool = poolFor(lpPoolSym);
+      if (!pool) { $('poolList').innerHTML = '<p class="muted">Pool not deployed yet.</p>'; return; }
       var r = await pool.getReserves();
       $('poolUsdc').textContent = fmt(r[0], 4);
-      $('poolBull').textContent = fmt(r[1], 2);
-      var price = Number(r[1]) > 0 ? Number(ethers.formatUnits(r[0], 18)) / Number(ethers.formatUnits(r[1], 18)) : 0;
+      $('poolBull').textContent = fmt(r[1], 2, tok.decimals);
+      $('poolTokenSym').textContent = lpPoolSym;
+      $('poolTokenSym2').textContent = lpPoolSym;
+      $('lpTokenSym').textContent = lpPoolSym;
+      $('lpBullLabel').textContent = lpPoolSym;
+      var price = Number(r[1]) > 0
+        ? Number(ethers.formatUnits(r[0], 18)) / Number(ethers.formatUnits(r[1], tok.decimals))
+        : 0;
       $('poolPrice').textContent = price ? price.toFixed(6) : '—';
       var totalShares = await pool.totalShares();
       $('lpTotal').textContent = fmt(totalShares, 4);
-
+      if (account) {
+        var myShares = await pool.shares(account);
+        $('lpShares').textContent = fmt(myShares, 4);
+        var balTok = await tokenContract(lpPoolSym).balanceOf(account);
+        $('swapBullBal').textContent = fmt(balTok, 4, tok.decimals) + ' ' + lpPoolSym;
+      }
+      renderPoolList();
     } catch (e) {
       console.error('refreshPublic failed', e);
     }
     updateSwapQuote().catch(function () {});
   }
 
+  async function renderPoolList() {
+    var box = $('poolList');
+    var rows = [];
+    for (var i = 0; i < POOL_SYMS.length; i++) {
+      var sym = POOL_SYMS[i];
+      var tok = tokenFor(sym);
+      if (!tok.pool) { rows.push('<div class="pool-row"><b>USDC / ' + sym + '</b><span class="muted">pool not deployed yet</span></div>'); continue; }
+      try {
+        var p = poolFor(sym);
+        var r = await p.getReserves();
+        var price = Number(r[1]) > 0
+          ? Number(ethers.formatUnits(r[0], 18)) / Number(ethers.formatUnits(r[1], tok.decimals))
+          : 0;
+        rows.push('<div class="pool-row"><b>USDC / ' + sym + (tok.synthetic ? ' ★' : '') + '</b><span>' +
+          fmt(r[0], 4) + ' USDC / ' + fmt(r[1], 2, tok.decimals) + ' ' + sym +
+          ' · <span class="muted">1 ' + sym + ' ≈ ' + (price ? price.toFixed(6) : '—') + ' USDC</span></span></div>');
+      } catch (e) {
+        rows.push('<div class="pool-row"><b>USDC / ' + sym + '</b><span class="muted">could not load reserves</span></div>');
+      }
+    }
+    box.innerHTML = rows.join('');
+  }
+
   async function refreshWallet() {
     if (!account) return;
     try {
       var balH = await readProvider.getBalance(account);
-      var bull = c('BullToken');
-      var balB = await bull.balanceOf(account);
-      walletBalances.usdc = balH;
-      walletBalances.bull = balB;
+      walletBalances.USDC = balH;
       $('balHadrian').textContent = fmt(balH, 4) + ' USDC';
-      $('balBull').textContent = fmt(balB, 4) + ' BULL';
-      $('swapBullBal').textContent = fmt(balB, 4) + ' BULL';
+      for (var i = 0; i < POOL_SYMS.length; i++) {
+        var sym = POOL_SYMS[i];
+        try {
+          walletBalances[sym] = await tokenContract(sym).balanceOf(account);
+        } catch (e) { walletBalances[sym] = null; }
+      }
+      $('balBull').textContent = walletBalances.BULL != null ? fmt(walletBalances.BULL, 4) + ' BULL' : '—';
       var balS = await sepUsdc().balanceOf(account);
       $('balSepolia').textContent = fmt6(balS) + ' USDC';
-      var pool = c('BullPool');
-      var myShares = await pool.shares(account);
-      $('lpShares').textContent = fmt(myShares, 4);
       updateDirectionUI();
+      refreshPublic();
     } catch (e) {
       console.error('refreshWallet failed', e);
     }
@@ -195,69 +287,81 @@
   }
 
   // ---------- swap card ----------
-  function payToken() { return swapDir === 'usdc-bull' ? 'USDC' : 'BULL'; }
-  function receiveToken() { return swapDir === 'usdc-bull' ? 'BULL' : 'USDC'; }
+  function payToken() { return paySym; }
+  function receiveToken() { return recvSym; }
+
+  // Every pool is USDC-based: exactly one side of a swap must be USDC.
+  function enforcePair(changedSide) {
+    if (paySym !== 'USDC' && recvSym !== 'USDC') {
+      if (changedSide === 'pay') recvSym = 'USDC';
+      else paySym = 'USDC';
+    } else if (paySym === 'USDC' && recvSym === 'USDC') {
+      if (changedSide === 'pay') recvSym = 'BULL';
+      else paySym = 'BULL';
+    }
+  }
 
   function updateDirectionUI() {
-    $('payTokenSym').textContent = payToken();
-    $('receiveTokenSym').textContent = receiveToken();
-    document.querySelector('#payTokenBtn .dot').className = 'dot ' + payToken().toLowerCase();
-    document.querySelector('#receiveTokenBtn .dot').className = 'dot ' + receiveToken().toLowerCase();
-    document.querySelector('#payTokenBtn .dot').textContent = payToken() === 'USDC' ? '$' : '🐂';
-    document.querySelector('#receiveTokenBtn .dot').textContent = receiveToken() === 'USDC' ? '$' : '🐂';
-    $('payBalance').textContent = account
-      ? (swapDir === 'usdc-bull' ? fmt(walletBalances.usdc || 0n, 4) + ' USDC' : fmt(walletBalances.bull || 0n, 4) + ' BULL')
-      : '—';
-    $('receiveBalance').textContent = account
-      ? (swapDir === 'usdc-bull' ? fmt(walletBalances.bull || 0n, 4) + ' BULL' : fmt(walletBalances.usdc || 0n, 4) + ' USDC')
-      : '—';
+    $('payTokenSel').value = paySym;
+    $('receiveTokenSel').value = recvSym;
+    var payTok = tokenFor(paySym), recvTok = tokenFor(recvSym);
+    $('payDot').className = 'dot ' + payTok.dot;
+    $('payDot').textContent = payTok.dotChar;
+    $('receiveDot').className = 'dot ' + recvTok.dot;
+    $('receiveDot').textContent = recvTok.dotChar;
+    $('payBalance').textContent = account && walletBalances[paySym] != null
+      ? fmt(walletBalances[paySym], 4, payTok.decimals) + ' ' + paySym : '—';
+    $('receiveBalance').textContent = account && walletBalances[recvSym] != null
+      ? fmt(walletBalances[recvSym], 4, recvTok.decimals) + ' ' + recvSym : '—';
     updateSwapQuote();
   }
 
   function flipDirection() {
-    swapDir = swapDir === 'usdc-bull' ? 'bull-usdc' : 'usdc-bull';
+    var tmp = paySym; paySym = recvSym; recvSym = tmp;
     updateDirectionUI();
+    updateSwapMainBtn();
   }
 
   function updateSwapMainBtn() {
     var btn = $('swapMainBtn');
     if (!account) { btn.textContent = 'Connect wallet'; btn.disabled = false; return; }
-    btn.textContent = 'Swap ' + payToken() + ' → ' + receiveToken();
+    btn.textContent = 'Swap ' + paySym + ' → ' + recvSym;
     btn.disabled = false;
   }
 
   function currentQuoteAmount() {
     var amt = $('payAmount').value;
     if (!amt || parseFloat(amt) <= 0) return null;
-    return ethers.parseUnits(amt, 18);
+    return ethers.parseUnits(amt, tokenFor(paySym).decimals);
   }
 
   async function updateSwapQuote() {
     try {
       var amountIn = currentQuoteAmount();
-      if (!amountIn) {
+      var pool = poolFor(otherToken());
+      if (!amountIn || !pool) {
         $('receiveAmount').value = '';
-        $('priceLine').textContent = '1 ' + payToken() + ' = — ' + receiveToken();
-        $('swapMinOut').textContent = '—';
+        $('priceLine').textContent = '1 ' + paySym + ' = — ' + recvSym;
+        $('swapMinOut').textContent = pool ? '—' : 'Pool for ' + otherToken() + ' not deployed yet';
         return;
       }
-      var pool = c('BullPool');
       var r = await pool.getReserves();
-      var reserveIn = swapDir === 'usdc-bull' ? r[0] : r[1];
-      var reserveOut = swapDir === 'usdc-bull' ? r[1] : r[0];
+      var payIsUsdc = paySym === 'USDC';
+      var reserveIn = payIsUsdc ? r[0] : r[1];
+      var reserveOut = payIsUsdc ? r[1] : r[0];
       var out = await pool.getAmountOut(amountIn, reserveIn, reserveOut);
       var slip = parseFloat($('slippage').value) || 1;
       var minOut = (out * BigInt(Math.round((100 - slip) * 100))) / 10000n;
-      $('receiveAmount').value = fmt(out, 6);
-      $('swapMinOut').textContent = fmt(minOut, 6) + ' ' + receiveToken();
+      $('receiveAmount').value = fmt(out, 6, tokenFor(recvSym).decimals);
+      $('swapMinOut').textContent = fmt(minOut, 6, tokenFor(recvSym).decimals) + ' ' + recvSym;
       $('swapMinOut').dataset.raw = minOut.toString();
       // price line: 1 pay-token = X receive-token (from reserves)
-      var unit = ethers.parseUnits('1', 18);
+      var unit = ethers.parseUnits('1', tokenFor(paySym).decimals);
       var unitOut = await pool.getAmountOut(unit, reserveIn, reserveOut);
-      $('priceLine').textContent = '1 ' + payToken() + ' = ' + fmt(unitOut, 6) + ' ' + receiveToken();
+      $('priceLine').textContent = '1 ' + paySym + ' = ' + fmt(unitOut, 6, tokenFor(recvSym).decimals) + ' ' + recvSym;
     } catch (e) {
       $('receiveAmount').value = '';
-      $('priceLine').textContent = '1 ' + payToken() + ' = — ' + receiveToken();
+      $('priceLine').textContent = '1 ' + paySym + ' = — ' + recvSym;
       $('swapMinOut').textContent = '—';
     }
   }
@@ -267,18 +371,22 @@
     var amountIn = currentQuoteAmount();
     if (!amountIn) { log('swapLog', 'Enter an amount > 0.', 'err'); return; }
     var minOut = BigInt($('swapMinOut').dataset.raw || '0');
+    var other = otherToken();
+    var poolAddr = tokenFor(other).pool;
+    if (!poolAddr) { log('swapLog', 'Pool for ' + other + ' is not deployed yet.', 'err'); return; }
     try {
       await ensureChain(HADRIAN);
-      var pool = c('BullPool', signer);
-      if (swapDir === 'usdc-bull') {
-        await sendAndWait(pool.swapExactUSDCForBULL(minOut, { value: amountIn }), 'swapLog', 'Swap USDC → BULL');
+      var pool = poolForSigner(other);
+      if (paySym === 'USDC') {
+        await sendAndWait(pool.swapExactUSDCForBULL(minOut, { value: amountIn }), 'swapLog', 'Swap USDC → ' + other);
       } else {
-        var bull = c('BullToken', signer);
-        var allow = await bull.allowance(account, ADDR.BullPool);
+        await ensureWrapperGrant(paySym, 'swapLog');
+        var tok = tokenContract(paySym, signer);
+        var allow = await tok.allowance(account, poolAddr);
         if (allow < amountIn) {
-          await sendAndWait(bull.approve(ADDR.BullPool, amountIn), 'swapLog', 'Approve BULL');
+          await sendAndWait(tok.approve(poolAddr, amountIn), 'swapLog', 'Approve ' + paySym);
         }
-        await sendAndWait(pool.swapExactBULLForUSDC(amountIn, minOut), 'swapLog', 'Swap BULL → USDC');
+        await sendAndWait(pool.swapExactBULLForUSDC(amountIn, minOut), 'swapLog', 'Swap ' + paySym + ' → USDC');
       }
       await refreshAll();
     } catch (e) {
@@ -409,21 +517,24 @@
   // ---------- liquidity ----------
   async function addLiquidity() {
     if (!hasWallet()) return;
-    var usdc = $('lpUsdc').value, bullAmt = $('lpBull').value;
-    if (!usdc || !bullAmt || parseFloat(usdc) <= 0 || parseFloat(bullAmt) <= 0) {
-      log('lpLog', 'Enter USDC and BULL amounts > 0.', 'err'); return;
+    var usdc = $('lpUsdc').value, tokAmt = $('lpBull').value;
+    if (!usdc || !tokAmt || parseFloat(usdc) <= 0 || parseFloat(tokAmt) <= 0) {
+      log('lpLog', 'Enter USDC and ' + lpPoolSym + ' amounts > 0.', 'err'); return;
     }
+    var tok = tokenFor(lpPoolSym);
+    if (!tok.pool) { log('lpLog', 'Pool for ' + lpPoolSym + ' is not deployed yet.', 'err'); return; }
     try {
       await ensureChain(HADRIAN);
-      var bull = c('BullToken', signer);
-      var pool = c('BullPool', signer);
-      var bullWei = ethers.parseUnits(bullAmt, 18);
+      await ensureWrapperGrant(lpPoolSym, 'lpLog');
+      var token = tokenContract(lpPoolSym, signer);
+      var pool = poolForSigner(lpPoolSym);
+      var tokWei = ethers.parseUnits(tokAmt, tok.decimals);
       var usdcWei = ethers.parseUnits(usdc, 18);
-      var allow = await bull.allowance(account, ADDR.BullPool);
-      if (allow < bullWei) {
-        await sendAndWait(bull.approve(ADDR.BullPool, bullWei), 'lpLog', 'Approve BULL');
+      var allow = await token.allowance(account, tok.pool);
+      if (allow < tokWei) {
+        await sendAndWait(token.approve(tok.pool, tokWei), 'lpLog', 'Approve ' + lpPoolSym);
       }
-      await sendAndWait(pool.addLiquidity(bullWei, { value: usdcWei }), 'lpLog', 'Add liquidity');
+      await sendAndWait(pool.addLiquidity(tokWei, { value: usdcWei }), 'lpLog', 'Add liquidity (USDC/' + lpPoolSym + ')');
       await refreshAll();
     } catch (e) {
       log('lpLog', 'Add liquidity error: ' + (e && e.message ? e.message : e), 'err');
@@ -434,10 +545,11 @@
     if (!hasWallet()) return;
     var sh = $('lpRemove').value;
     if (!sh || parseFloat(sh) <= 0) { log('lpLog', 'Enter LP shares > 0.', 'err'); return; }
+    if (!tokenFor(lpPoolSym).pool) { log('lpLog', 'Pool for ' + lpPoolSym + ' is not deployed yet.', 'err'); return; }
     try {
       await ensureChain(HADRIAN);
-      var pool = c('BullPool', signer);
-      await sendAndWait(pool.removeLiquidity(ethers.parseUnits(sh, 18)), 'lpLog', 'Remove liquidity');
+      var pool = poolForSigner(lpPoolSym);
+      await sendAndWait(pool.removeLiquidity(ethers.parseUnits(sh, 18)), 'lpLog', 'Remove liquidity (USDC/' + lpPoolSym + ')');
       await refreshAll();
     } catch (e) {
       log('lpLog', 'Remove liquidity error: ' + (e && e.message ? e.message : e), 'err');
@@ -507,22 +619,27 @@
     try {
       var latest = await readProvider.getBlockNumber();
       var from = Math.max(0, latest - 20000);
-      var pool = c('BullPool');
-      var results = await Promise.all([
-        pool.queryFilter(pool.filters.Swapped, from, 'latest'),
-        pool.queryFilter(pool.filters.LiquidityAdded, from, 'latest'),
-        pool.queryFilter(pool.filters.LiquidityRemoved, from, 'latest'),
-      ]);
       var items = [];
-      results[0].forEach(function (e) {
-        items.push({ block: e.blockNumber, wallet: activityWalletOf(e), text: 'Swap: ' + (e.args.usdcIn ? fmt(e.args.amountIn, 4) + ' USDC → ' + fmt(e.args.amountOut, 2) + ' BULL' : fmt(e.args.amountIn, 2) + ' BULL → ' + fmt(e.args.amountOut, 4) + ' USDC') + ' by ' + shortAddr(e.args.trader), hash: e.transactionHash });
-      });
-      results[1].forEach(function (e) {
-        items.push({ block: e.blockNumber, wallet: activityWalletOf(e), text: 'Liquidity added: ' + fmt(e.args.usdc, 4) + ' USDC + ' + fmt(e.args.bull, 2) + ' BULL by ' + shortAddr(e.args.provider), hash: e.transactionHash });
-      });
-      results[2].forEach(function (e) {
-        items.push({ block: e.blockNumber, wallet: activityWalletOf(e), text: 'Liquidity removed: ' + fmt(e.args.usdc, 4) + ' USDC + ' + fmt(e.args.bull, 2) + ' BULL by ' + shortAddr(e.args.provider), hash: e.transactionHash });
-      });
+      for (var i = 0; i < POOL_SYMS.length; i++) {
+        var sym = POOL_SYMS[i];
+        var tok = tokenFor(sym);
+        if (!tok.pool) continue;
+        var pool = poolFor(sym);
+        var results = await Promise.all([
+          pool.queryFilter(pool.filters.Swapped, from, 'latest'),
+          pool.queryFilter(pool.filters.LiquidityAdded, from, 'latest'),
+          pool.queryFilter(pool.filters.LiquidityRemoved, from, 'latest'),
+        ]);
+        results[0].forEach(function (e) {
+          items.push({ block: e.blockNumber, wallet: activityWalletOf(e), text: 'Swap: ' + (e.args.usdcIn ? fmt(e.args.amountIn, 4) + ' USDC → ' + fmt(e.args.amountOut, 2, tok.decimals) + ' ' + sym : fmt(e.args.amountIn, 2, tok.decimals) + ' ' + sym + ' → ' + fmt(e.args.amountOut, 4) + ' USDC') + ' by ' + shortAddr(e.args.trader), hash: e.transactionHash });
+        });
+        results[1].forEach(function (e) {
+          items.push({ block: e.blockNumber, wallet: activityWalletOf(e), text: 'Liquidity added: ' + fmt(e.args.usdc, 4) + ' USDC + ' + fmt(e.args.bull, 2, tok.decimals) + ' ' + sym + ' by ' + shortAddr(e.args.provider), hash: e.transactionHash });
+        });
+        results[2].forEach(function (e) {
+          items.push({ block: e.blockNumber, wallet: activityWalletOf(e), text: 'Liquidity removed: ' + fmt(e.args.usdc, 4) + ' USDC + ' + fmt(e.args.bull, 2, tok.decimals) + ' ' + sym + ' by ' + shortAddr(e.args.provider), hash: e.transactionHash });
+        });
+      }
       items.sort(function (a, b) { return b.block - a.block; });
       activityItems = items;
       renderActivity();
@@ -534,11 +651,20 @@
 
   // ---------- contract list ----------
   function renderContracts() {
-    var names = ['BullToken', 'BullPool'];
+    var entries = [
+      ['BullToken (BULL)', ADDR.BullToken],
+      ['BullPool (USDC/BULL)', ADDR.BullPool],
+      ['wETH (Rome ETH, bridged)', ADDR.WETH],
+      ['BullPool (USDC/wETH)', ADDR.BullPoolWETH],
+      ['TSOL (Test SOL ★ synthetic)', ADDR.TSOL],
+      ['BullPool (USDC/TSOL)', ADDR.BullPoolTSOL],
+      ['TUSDC (Test USDC ★ synthetic)', ADDR.TUSDC],
+      ['BullPool (USDC/TUSDC)', ADDR.BullPoolTUSDC],
+    ];
     var html = '';
-    names.forEach(function (n) {
-      var a = ADDR[n];
-      html += '<div class="stat"><span>' + n + '</span><b class="mono"><a href="' + HADRIAN.explorer + 'address/' + a + '" target="_blank" rel="noopener">' + a + '</a></b></div>';
+    entries.forEach(function (en) {
+      if (!en[1]) return;
+      html += '<div class="stat"><span>' + en[0] + '</span><b class="mono"><a href="' + HADRIAN.explorer + 'address/' + en[1] + '" target="_blank" rel="noopener">' + en[1] + '</a></b></div>';
     });
     $('contractList').innerHTML = html;
   }
@@ -546,16 +672,43 @@
   // ---------- wire up ----------
   $('connectBtn').addEventListener('click', connect);
   $('swapMainBtn').addEventListener('click', doSwap);
-  $('flipBtn').addEventListener('click', flipDirection);
-  $('payTokenBtn').addEventListener('click', flipDirection);
-  $('receiveTokenBtn').addEventListener('click', flipDirection);
+  $('flipBtn').addEventListener('click', function () { flipDirection(); });
+  $('payTokenSel').addEventListener('change', function () {
+    paySym = $('payTokenSel').value;
+    enforcePair('pay');
+    updateDirectionUI();
+    updateSwapMainBtn();
+  });
+  $('receiveTokenSel').addEventListener('change', function () {
+    recvSym = $('receiveTokenSel').value;
+    enforcePair('receive');
+    updateDirectionUI();
+    updateSwapMainBtn();
+  });
+  $('lpPoolSel').addEventListener('change', function () {
+    lpPoolSym = $('lpPoolSel').value;
+    refreshPublic();
+  });
   $('payAmount').addEventListener('input', updateSwapQuote);
   $('slippage').addEventListener('input', updateSwapQuote);
   $('maxBtn').addEventListener('click', function () {
     if (!account) return;
-    var bal = swapDir === 'usdc-bull' ? walletBalances.usdc : walletBalances.bull;
-    if (bal != null) { $('payAmount').value = ethers.formatUnits(bal, 18); updateSwapQuote(); }
+    var bal = walletBalances[paySym];
+    if (bal != null) { $('payAmount').value = ethers.formatUnits(bal, tokenFor(paySym).decimals); updateSwapQuote(); }
   });
+  // If a pool address is ever null (pool not deployed), disable its options
+  // so nobody can quote against a missing pool.
+  if (!ADDR.BullPoolWETH) {
+    ['payTokenSel', 'receiveTokenSel', 'lpPoolSel'].forEach(function (id) {
+      var sel = $(id);
+      for (var i = 0; i < sel.options.length; i++) {
+        if (sel.options[i].value === 'wETH') {
+          sel.options[i].disabled = true;
+          sel.options[i].textContent = 'wETH (soon)';
+        }
+      }
+    });
+  }
   $('bridgeBtn').addEventListener('click', bridge);
   $('addLpBtn').addEventListener('click', addLiquidity);
   $('removeLpBtn').addEventListener('click', removeLiquidity);
