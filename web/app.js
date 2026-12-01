@@ -164,6 +164,7 @@
       $('solWalletAddr').textContent = shortAddr(solPubkey.toBase58());
       $('solSyntheticAddr').textContent = shortAddr(solSynthetic);
       $('connectSolBtn').textContent = '◎ ' + shortAddr(solPubkey.toBase58());
+      $('connectSolBtn').title = 'Klik untuk disconnect';
       updateLaneLine();
       updateSwapMainBtn();
       log('connectLog', 'Solana wallet connected: ' + solPubkey.toBase58() + ' → synthetic ' + solSynthetic + (provider.isPhantom ? ' (Phantom)' : provider.isSolflare ? ' (Solflare)' : ''), 'ok');
@@ -438,6 +439,7 @@
       $('walletStrip').classList.add('show');
       $('walletAddr').textContent = shortAddr(account);
       $('connectBtn').textContent = shortAddr(account);
+      $('connectBtn').title = 'Klik untuk disconnect';
       ['bridgeBtn', 'addLpBtn', 'removeLpBtn', 'activityMineBtn']
         .forEach(function (id) { $(id).disabled = false; });
       updateSwapMainBtn();
@@ -446,6 +448,51 @@
     } catch (e) {
       log('connectLog', 'Connect failed: ' + (e && e.message ? e.message : e), 'err');
     }
+  }
+
+  // ---------- disconnect ----------
+  // Both header buttons toggle: click again while connected to disconnect.
+  function clearWalletBalances() {
+    walletBalances.USDC = null; walletBalances.BULL = null;
+    walletBalances.wETH = null; walletBalances.TSOL = null; walletBalances.TUSDC = null;
+    updateDirectionUI();
+  }
+
+  // EVM wallets have no universal "disconnect this site" call a dApp can
+  // make: the app forgets the account locally, and best-effort asks the
+  // wallet to revoke this site's eth_accounts permission (MetaMask supports
+  // wallet_revokePermissions; other wallets ignore it). The wallet may still
+  // list the site as connected until the user disconnects there too.
+  async function disconnectEvm() {
+    if (!account) return;
+    try { if (browserProvider) await browserProvider.send('wallet_revokePermissions', [{ eth_accounts: {} }]); } catch (e) { /* not supported — local forget below is enough */ }
+    account = null; signer = null;
+    if (solPubkey) activeLane = 'solana';
+    updateLaneLine();
+    $('walletStrip').classList.remove('show');
+    $('connectBtn').textContent = 'Connect wallet';
+    $('connectBtn').title = '';
+    ['bridgeBtn', 'addLpBtn', 'removeLpBtn', 'activityMineBtn']
+      .forEach(function (id) { $(id).disabled = true; });
+    updateSwapMainBtn();
+    log('connectLog', 'EVM wallet disconnected.', 'ok');
+    if (solPubkey) await refreshSolWallet(); else clearWalletBalances();
+  }
+
+  // Solana wallets DO expose a real disconnect: window.solana.disconnect()
+  // (Phantom/Solflare) closes the session in the wallet itself.
+  async function disconnectSolana() {
+    if (!solPubkey) return;
+    try { if (solWallet && solWallet.disconnect) await solWallet.disconnect(); } catch (e) { /* local forget below is enough */ }
+    solWallet = null; solPubkey = null; solSynthetic = null; solConn = null;
+    activeLane = 'evm';
+    updateLaneLine();
+    $('solWalletStrip').classList.remove('show');
+    $('connectSolBtn').textContent = '◎ Connect Solana';
+    $('connectSolBtn').title = '';
+    updateSwapMainBtn();
+    log('connectLog', 'Solana wallet disconnected.', 'ok');
+    if (account) await refreshAll(); else clearWalletBalances();
   }
 
   async function ensureChain(cfg) {
@@ -873,8 +920,8 @@
   }
 
   // ---------- wire up ----------
-  $('connectBtn').addEventListener('click', connect);
-  $('connectSolBtn').addEventListener('click', connectSolana);
+  $('connectBtn').addEventListener('click', function () { if (account) disconnectEvm(); else connect(); });
+  $('connectSolBtn').addEventListener('click', function () { if (solPubkey) disconnectSolana(); else connectSolana(); });
   $('swapMainBtn').addEventListener('click', doSwap);
   $('flipBtn').addEventListener('click', function () { flipDirection(); });
   $('payTokenSel').addEventListener('change', function () {
