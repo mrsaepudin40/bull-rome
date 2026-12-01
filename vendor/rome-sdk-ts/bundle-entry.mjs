@@ -23,5 +23,5 @@ export {
   sizeSolanaLaneFee,
   deriveAuthorityPda,
 } from './dist/index.js';
-export { Connection, PublicKey } from '@solana/web3.js';
+export { Connection, PublicKey, Transaction, TransactionInstruction } from '@solana/web3.js';
 export { getAssociatedTokenAddressSync } from '@solana/spl-token';

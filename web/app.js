@@ -162,6 +162,7 @@
       $('solSyntheticAddr').textContent = shortAddr(solSynthetic);
       $('connectSolBtn').textContent = shortAddr(solPubkey.toBase58());
       $('connectSolBtn').title = 'Klik untuk disconnect';
+      $('bridgeSolDestSynth').textContent = shortAddr(solSynthetic);
       updateSwapMainBtn();
       log('connectLog', 'Solana wallet connected: ' + solPubkey.toBase58() + ' → synthetic ' + solSynthetic + (provider.isPhantom ? ' (Phantom)' : provider.isSolflare ? ' (Solflare)' : ''), 'ok');
       await refreshSolWallet();
@@ -508,6 +509,7 @@
     $('solWalletStrip').classList.remove('show');
     $('connectSolBtn').textContent = 'Connect Solana';
     $('connectSolBtn').title = '';
+    $('bridgeSolDestSynth').textContent = 'connect a Solana wallet first';
     updateSwapMainBtn();
     log('connectLog', 'Solana wallet disconnected.', 'ok');
     if (account) await refreshAll(); else clearWalletBalances();
@@ -662,9 +664,33 @@
     }
   }
 
+  // ---------- bridge: SOL (Solana devnet) -> Hadrian, via the Rome Solana rail ----------
+  // Quote shape verified live (2 Dec 2026, quote-sol-full.mjs): route
+  // 'sol-solana-to-rome', 1:1 (amountIn == amountOut, 0 fee), ETA ~3s,
+  // landsAs 'wrapper'. Step 1 is kind 'solana-wsol-transfer' with a single
+  // unsignedTx (kind 'solana-instructions') carrying EXACTLY 5 instructions
+  // to sign verbatim: (0) ATA create-idempotent (user wSOL ATA), (1) System
+  // transfer of the full lamports to that ATA, (2) Token SyncNative (0x11),
+  // (3) ATA create-idempotent (bridge ATA), (4) Token TransferChecked of the
+  // full lamports (decimals 9) to the bridge ATA. No EIP-712 signature is
+  // needed (signatureRequests is empty) — register with the quote verbatim
+  // + step1TxHash only.
+  var SOLANA_DEVNET_CHAIN = 'solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1';
+  var DEPLOYER_EVM = '0xb8dce4df4d857286dcf04a80c86b1a5e20c51219';
+  // The wSOL wrapper the rail mints to is NOT known yet: all 4 candidates
+  // below had totalSupply 0 on Hadrian when checked (2 Dec 2026). Do NOT
+  // hardcode any of them into the token config — the diagnostic after a
+  // successful bridge identifies the real one.
+  var WSOL_WRAPPER_CANDIDATES = [
+    '0x2522d86592c431758ece4a76e147eb1cb20e9802',
+    '0x800b2965aac6efdcfca13f0c719307760b6780dc',
+    '0xad72d881e883bf225a193d86550cccf6b529794b',
+    '0x39f36444fcb79b3e691544aee2a832ebef54ca9f',
+  ];
+
   // ---------- bridge (Sepolia -> Hadrian), port of scripts/bridge.mjs ----------
-  function setBridgeStep(name, state) {
-    document.querySelectorAll('#bridgeSteps li').forEach(function (li) {
+  function setBridgeStep(name, state, listId) {
+    document.querySelectorAll('#' + (listId || 'bridgeSteps') + ' li').forEach(function (li) {
       if (li.dataset.step === name) {
         var label = li.textContent.replace(/^[✅⏳]\s*/, '');
         li.textContent = (state === 'done' ? '✅ ' : state === 'active' ? '⏳ ' : '') + label;
@@ -780,6 +806,209 @@
     } catch (e) {
       log('bridgeLog', 'Bridge error: ' + (e && e.message ? e.message : e), 'err');
     }
+  }
+
+  // ---------- bridge direction toggle (USDC Sepolia / SOL Solana devnet) ----------
+  function setBridgeDir(dir) {
+    $('bridgeDirUsdc').classList.toggle('active', dir === 'usdc');
+    $('bridgeDirSol').classList.toggle('active', dir === 'sol');
+    $('bridgeFormUsdc').hidden = dir !== 'usdc';
+    $('bridgeFormSol').hidden = dir !== 'sol';
+  }
+
+  // Base64 -> byte array (browser-native atob; avoids the Buffer global).
+  function b64ToBytes(b64) {
+    var bin = atob(b64);
+    var out = new Uint8Array(bin.length);
+    for (var i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+    return out;
+  }
+  function leU64(bytes, off) {
+    var v = 0n;
+    for (var i = 0; i < 8; i++) v |= BigInt(bytes[off + i]) << BigInt(8 * i);
+    return v;
+  }
+
+  // Bridge SOL (Solana devnet) -> Hadrian via the Rome Solana rail.
+  // The Solana wallet signs ONE legacy transaction built verbatim from the
+  // quote's 5 instructions; the bridge then mints wSOL to the recipient's
+  // Hadrian address (~3s). After settlement, the wrapper diagnostic reads
+  // balanceOf(recipient) on all 4 candidate wrappers to identify which
+  // contract was actually credited — that is the input Phase 2 needs.
+  async function bridgeSol() {
+    if (!solPubkey || !solConn || !solWallet) {
+      log('bridgeLog', 'Connect a Solana wallet first (header "Connect Solana" button, Phantom/Solflare on devnet).', 'err');
+      return;
+    }
+    var amountSol = parseFloat($('bridgeSolAmount').value);
+    if (!amountSol || amountSol <= 0) { log('bridgeLog', 'Enter an amount > 0.', 'err'); return; }
+    var lamports = Math.round(amountSol * 1e9);
+    if (lamports < 1) { log('bridgeLog', 'Amount too small.', 'err'); return; }
+    var destEl = document.querySelector('input[name="bridgeSolDest"]:checked');
+    var dest = destEl ? destEl.value : 'synthetic';
+    var recipient = dest === 'deployer' ? DEPLOYER_EVM : solSynthetic;
+    if (!recipient) { log('bridgeLog', 'No destination address — connect a Solana wallet first.', 'err'); return; }
+    $('bridgeSolSteps').style.display = 'block';
+    try {
+      setBridgeStep('quote', 'active', 'bridgeSolSteps');
+      log('bridgeLog', 'Requesting SOL quote: ' + amountSol + ' SOL → Hadrian, recipient ' + recipient + '…');
+      var qres = await fetch(BRIDGE_API + '/v1/quote', {
+        method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          asset: 'SOL', direction: 'to-rome', sourceChain: SOLANA_DEVNET_CHAIN,
+          romeChainId: '200010', amount: String(lamports),
+          sender: { solana: solPubkey.toBase58() }, recipient: recipient,
+        }),
+      });
+      var quote = await qres.json();
+      if (!quote.quoteId) throw new Error('quote failed: ' + JSON.stringify(quote).slice(0, 400));
+      if (quote.amountIn !== String(lamports)
+        || !quote.sender || quote.sender.solana !== solPubkey.toBase58()
+        || !quote.recipient || quote.recipient.toLowerCase() !== recipient.toLowerCase()) {
+        throw new Error('quote mismatch (amount/sender/recipient) — refusing to continue');
+      }
+      log('bridgeLog', 'Quote ' + quote.quoteId + ': route ' + quote.route + ', in ' + quote.amountIn + ' lamports, out ' + quote.amountOut + ' (lands as ' + quote.landsAs + '), ETA ~' + quote.etaSeconds + 's', 'ok');
+      setBridgeStep('quote', 'done', 'bridgeSolSteps');
+
+      // Validate the step shape against the verified quote before signing
+      // anything: exactly 5 instructions, known programs, and the two
+      // value-carrying instructions must move the full quoted amount.
+      var step = (quote.steps || [])[0];
+      if (!step || step.kind !== 'solana-wsol-transfer' || !step.unsignedTx || step.unsignedTx.kind !== 'solana-instructions') {
+        throw new Error('unexpected quote step shape: ' + JSON.stringify(quote.steps).slice(0, 300));
+      }
+      var ixs = step.unsignedTx.instructions;
+      if (!Array.isArray(ixs) || ixs.length !== 5) throw new Error('expected 5 Solana instructions, got ' + (ixs ? ixs.length : 0) + ' — refusing to sign');
+      if (step.unsignedTx.feePayer !== solPubkey.toBase58()) throw new Error('quote feePayer is not your wallet — refusing to sign');
+      var EXPECTED_PROGRAMS = [
+        'ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL',
+        '11111111111111111111111111111111',
+        'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA',
+        'ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL',
+        'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA',
+      ];
+      for (var v = 0; v < 5; v++) {
+        if (ixs[v].programId !== EXPECTED_PROGRAMS[v]) throw new Error('quote instruction ' + v + ' has unexpected program ' + ixs[v].programId + ' — refusing to sign');
+      }
+      var sysData = b64ToBytes(ixs[1].data);
+      if (sysData.length !== 12 || sysData[0] !== 2 || leU64(sysData, 4) !== BigInt(lamports)) {
+        throw new Error('quote instruction 1 (System transfer) does not carry the quoted amount — refusing to sign');
+      }
+      var tcData = b64ToBytes(ixs[4].data);
+      if (tcData.length !== 10 || tcData[0] !== 12 || leU64(tcData, 1) !== BigInt(lamports) || tcData[9] !== 9) {
+        throw new Error('quote instruction 4 (TransferChecked) does not carry the quoted amount/decimals — refusing to sign');
+      }
+
+      setBridgeStep('sign', 'active', 'bridgeSolSteps');
+      log('bridgeLog', 'Building the Solana transaction (5 instructions, verbatim from the quote) — approve in your Solana wallet…');
+      var R = window.RomeSDK;
+      var tx = new R.Transaction();
+      tx.feePayer = solPubkey;
+      ixs.forEach(function (ix) {
+        tx.add(new R.TransactionInstruction({
+          programId: new R.PublicKey(ix.programId),
+          keys: ix.keys.map(function (k) { return { pubkey: new R.PublicKey(k.pubkey), isSigner: !!k.isSigner, isWritable: !!k.isWritable }; }),
+          data: Buffer.from(ix.data, 'base64'),
+        }));
+      });
+      var bh = await solConn.getLatestBlockhash('confirmed');
+      tx.recentBlockhash = bh.blockhash;
+      var sig;
+      if (solWallet.signAndSendTransaction) {
+        var sent = await solWallet.signAndSendTransaction(tx);
+        sig = sent.signature || sent;
+      } else {
+        var signed = await solWallet.signTransaction(tx);
+        sig = await solConn.sendRawTransaction(signed.serialize());
+      }
+      log('bridgeLog', 'Solana tx sent: ' + sig + ' (' + solscanLink(sig) + ')');
+      var conf = await solConn.confirmTransaction(sig, 'confirmed');
+      if (conf.value && conf.value.err) throw new Error('Solana tx failed on-chain: ' + JSON.stringify(conf.value.err));
+      log('bridgeLog', 'Solana tx confirmed.', 'ok');
+      setBridgeStep('sign', 'done', 'bridgeSolSteps');
+
+      setBridgeStep('register', 'active', 'bridgeSolSteps');
+      var rec = null;
+      for (var attempt = 1; attempt <= 5; attempt++) {
+        try {
+          var tres = await fetch(BRIDGE_API + '/v1/transfers', {
+            method: 'POST', headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ quote: quote, step1TxHash: sig }),
+          });
+          var tjson = await tres.json();
+          if (tjson.id) { rec = tjson; break; }
+          log('bridgeLog', 'Register attempt ' + attempt + ' returned no id: ' + JSON.stringify(tjson).slice(0, 200) + ' — retrying…', 'warn');
+        } catch (e) {
+          log('bridgeLog', 'Register attempt ' + attempt + ' failed (' + (e && e.message ? e.message : e) + ') — retrying…', 'warn');
+        }
+        if (attempt < 5) await new Promise(function (r) { setTimeout(r, 3000); });
+      }
+      if (!rec) throw new Error('transfer registration failed after 5 attempts — the Solana tx may still be picked up by the orchestrator; check the explorer before retrying.');
+      log('bridgeLog', 'Transfer registered: ' + rec.id, 'ok');
+      setBridgeStep('register', 'done', 'bridgeSolSteps');
+
+      setBridgeStep('poll', 'active', 'bridgeSolSteps');
+      var started = Date.now();
+      var done = false;
+      while (!done && Date.now() - started < 60000) {
+        await new Promise(function (r) { setTimeout(r, 5000); });
+        try {
+          var s = await (await fetch(BRIDGE_API + '/v1/transfers/' + rec.id)).json();
+          var st = s.outcome || s.status || s.claimState || 'pending';
+          log('bridgeLog', 'status: ' + st);
+          if (st === 'complete' || st === 'completed') { done = true; }
+          else if (st === 'failed') throw new Error('bridge failed on the orchestrator side — transfer ' + rec.id);
+        } catch (e) {
+          if (e.message && e.message.indexOf('bridge failed') === 0) throw e;
+          log('bridgeLog', 'poll error (retrying): ' + e.message, 'warn');
+        }
+      }
+      setBridgeStep('poll', 'done', 'bridgeSolSteps');
+      if (done) log('bridgeLog', 'BRIDGE COMPLETE — ' + amountSol + ' SOL landed as wSOL on Hadrian.', 'ok');
+      else log('bridgeLog', 'Poll timed out after 60s — the transfer may still complete; the wrapper check below will tell whether it landed.', 'warn');
+
+      // Wrapper diagnostic (the key Phase 2 input): which candidate
+      // wrapper was actually credited with the bridged wSOL?
+      setBridgeStep('wrapper', 'active', 'bridgeSolSteps');
+      await diagnoseWsolWrapper(recipient, 'bridgeLog');
+      setBridgeStep('wrapper', 'done', 'bridgeSolSteps');
+      await refreshSolWallet();
+      await refreshPublic();
+    } catch (e) {
+      log('bridgeLog', 'SOL bridge error: ' + (e && e.message ? e.message : e), 'err');
+    }
+  }
+
+  async function diagnoseWsolWrapper(recipient, logId) {
+    log(logId, 'Wrapper diagnostic — checking balanceOf(' + recipient + ') on the 4 candidate wSOL wrappers…');
+    var found = [];
+    var wabi = [
+      'function balanceOf(address) view returns (uint256)',
+      'function decimals() view returns (uint8)',
+      'function symbol() view returns (string)',
+    ];
+    for (var i = 0; i < WSOL_WRAPPER_CANDIDATES.length; i++) {
+      var addr = WSOL_WRAPPER_CANDIDATES[i];
+      try {
+        var w = new ethers.Contract(addr, wabi, readProvider);
+        var bal = await w.balanceOf(recipient);
+        var dec = 9, sym = 'wSOL?';
+        try { dec = await w.decimals(); } catch (e) { /* keep default */ }
+        try { sym = await w.symbol(); } catch (e) { /* keep default */ }
+        log(logId, '  ' + addr + ' (' + sym + ', ' + dec + 'dp): ' + ethers.formatUnits(bal, dec) + (bal > 0n ? '  <-- CREDITED' : ''), bal > 0n ? 'ok' : undefined);
+        if (bal > 0n) found.push({ address: addr, symbol: sym, decimals: dec, balance: bal });
+      } catch (e) {
+        log(logId, '  ' + addr + ': read failed (' + (e && e.message ? e.message.slice(0, 120) : e) + ')', 'warn');
+      }
+    }
+    if (found.length === 1) {
+      log(logId, 'WRAPPER IDENTIFIED: ' + found[0].address + ' (' + found[0].symbol + ') holds ' + ethers.formatUnits(found[0].balance, found[0].decimals) + ' wSOL for ' + recipient + '. Phase 2 can now deploy the USDC↔wSOL pool against this wrapper.', 'ok');
+    } else if (found.length === 0) {
+      log(logId, 'No wrapper shows a balance yet — the bridge may still be settling, or the wSOL landed on a different wrapper. Re-check in a minute (balances refresh on the swap card).', 'warn');
+    } else {
+      log(logId, 'Multiple wrappers credited — unexpected; see the lines above.', 'warn');
+    }
+    return found;
   }
 
   // ---------- liquidity ----------
@@ -979,6 +1208,9 @@
     });
   }
   $('bridgeBtn').addEventListener('click', bridge);
+  $('bridgeDirUsdc').addEventListener('click', function () { setBridgeDir('usdc'); });
+  $('bridgeDirSol').addEventListener('click', function () { setBridgeDir('sol'); });
+  $('bridgeSolBtn').addEventListener('click', bridgeSol);
   $('addLpBtn').addEventListener('click', addLiquidity);
   $('removeLpBtn').addEventListener('click', removeLiquidity);
   $('activityRefresh').addEventListener('click', refreshActivity);
