@@ -340,21 +340,25 @@
   }
 
   // ---------- views / tabs ----------
+  // Swap + Bridge share one card (#view-swap): the tab picks which pane
+  // inside it is visible. Pools / Activity are separate wide views.
   function showView(name) {
+    var isTrade = (name === 'swap' || name === 'bridge');
     document.querySelectorAll('.view').forEach(function (v) { v.classList.remove('active'); });
-    var el = $('view-' + name);
+    var el = $(isTrade ? 'view-swap' : 'view-' + name);
     if (el) el.classList.add('active');
+    $('pane-swap').hidden = name !== 'swap';
+    $('pane-bridge').hidden = name !== 'bridge';
     document.querySelectorAll('nav.tabs button').forEach(function (b) {
       b.classList.toggle('active', b.dataset.view === name);
     });
-    $('main').classList.toggle('wide', name !== 'swap');
+    $('main').classList.toggle('wide', !isTrade);
     if (name === 'activity') refreshActivity();
     if (name === 'pools') refreshPublic();
   }
   document.querySelectorAll('nav.tabs button').forEach(function (b) {
     b.addEventListener('click', function () { showView(b.dataset.view); });
   });
-  $('bridgeLink').addEventListener('click', function (e) { e.preventDefault(); showView('bridge'); });
 
   // ---------- contract instances ----------
   function c(name, runner) {
