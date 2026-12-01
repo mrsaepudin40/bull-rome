@@ -108,15 +108,6 @@
       var totalShares = await pool.totalShares();
       $('lpTotal').textContent = fmt(totalShares, 4);
 
-      var vault = c('BullVault');
-      $('vaultTotal').textContent = fmt(await vault.totalDeposited(), 4) + ' USDC';
-
-      var board = c('BullBoard');
-      var q = await board.getQuote('ROME/USDC');
-      $('boardPrice').textContent = q[0] > 0n
-        ? (Number(q[0]) / 1e6).toFixed(6) + ' USDC (by ' + shortAddr(q[2]) + ')'
-        : 'no quote yet';
-      $('boardCount').textContent = (await board.quoteCount()).toString();
     } catch (e) {
       console.error('refreshPublic failed', e);
     }
@@ -139,8 +130,6 @@
       var pool = c('BullPool');
       var myShares = await pool.shares(account);
       $('lpShares').textContent = fmt(myShares, 4);
-      var vault = c('BullVault');
-      $('vaultMine').textContent = fmt(await vault.balanceOf(account), 4) + ' USDC';
       updateDirectionUI();
     } catch (e) {
       console.error('refreshWallet failed', e);
@@ -160,7 +149,7 @@
       $('walletStrip').classList.add('show');
       $('walletAddr').textContent = shortAddr(account);
       $('connectBtn').textContent = shortAddr(account);
-      ['bridgeBtn', 'vaultDepositBtn', 'vaultWithdrawBtn', 'boardPostBtn', 'addLpBtn', 'removeLpBtn']
+      ['bridgeBtn', 'addLpBtn', 'removeLpBtn']
         .forEach(function (id) { $(id).disabled = false; });
       updateSwapMainBtn();
       log('connectLog', 'Connected: ' + account, 'ok');
@@ -455,52 +444,6 @@
     }
   }
 
-  // ---------- vault ----------
-  async function vaultDeposit() {
-    if (!hasWallet()) return;
-    var amt = $('vaultAmount').value;
-    if (!amt || parseFloat(amt) <= 0) { log('vaultLog', 'Enter an amount > 0.', 'err'); return; }
-    try {
-      await ensureChain(HADRIAN);
-      var vault = c('BullVault', signer);
-      await sendAndWait(vault.deposit({ value: ethers.parseUnits(amt, 18) }), 'vaultLog', 'Vault deposit');
-      await refreshAll();
-    } catch (e) {
-      log('vaultLog', 'Deposit error: ' + (e && e.message ? e.message : e), 'err');
-    }
-  }
-
-  async function vaultWithdraw() {
-    if (!hasWallet()) return;
-    var amt = $('vaultAmount').value;
-    if (!amt || parseFloat(amt) <= 0) { log('vaultLog', 'Enter an amount > 0.', 'err'); return; }
-    try {
-      await ensureChain(HADRIAN);
-      var vault = c('BullVault', signer);
-      await sendAndWait(vault.withdraw(ethers.parseUnits(amt, 18)), 'vaultLog', 'Vault withdraw');
-      await refreshAll();
-    } catch (e) {
-      log('vaultLog', 'Withdraw error: ' + (e && e.message ? e.message : e), 'err');
-    }
-  }
-
-  // ---------- board ----------
-  async function postQuote() {
-    if (!hasWallet()) return;
-    var symbol = $('boardSymbol').value.trim();
-    var price = $('boardPriceInput').value;
-    if (!symbol || !price || parseFloat(price) <= 0) { log('boardLog', 'Enter a symbol and a price > 0.', 'err'); return; }
-    try {
-      await ensureChain(HADRIAN);
-      var board = c('BullBoard', signer);
-      var price6 = BigInt(Math.round(parseFloat(price) * 1e6));
-      await sendAndWait(board.postQuote(symbol, price6), 'boardLog', 'Post quote ' + symbol + ' = ' + price);
-      await refreshAll();
-    } catch (e) {
-      log('boardLog', 'Post quote error: ' + (e && e.message ? e.message : e), 'err');
-    }
-  }
-
   // ---------- activity (recent on-chain events) ----------
   async function refreshActivity() {
     var list = $('activityList');
@@ -509,15 +452,10 @@
       var latest = await readProvider.getBlockNumber();
       var from = Math.max(0, latest - 20000);
       var pool = c('BullPool');
-      var vault = c('BullVault');
-      var board = c('BullBoard');
       var results = await Promise.all([
         pool.queryFilter(pool.filters.Swapped, from, 'latest'),
         pool.queryFilter(pool.filters.LiquidityAdded, from, 'latest'),
         pool.queryFilter(pool.filters.LiquidityRemoved, from, 'latest'),
-        vault.queryFilter(vault.filters.Deposited, from, 'latest'),
-        vault.queryFilter(vault.filters.Withdrawn, from, 'latest'),
-        board.queryFilter(board.filters.Quoted, from, 'latest'),
       ]);
       var items = [];
       results[0].forEach(function (e) {
@@ -529,18 +467,9 @@
       results[2].forEach(function (e) {
         items.push({ block: e.blockNumber, text: 'Liquidity removed: ' + fmt(e.args.usdc, 4) + ' USDC + ' + fmt(e.args.bull, 2) + ' BULL by ' + shortAddr(e.args.provider), hash: e.transactionHash });
       });
-      results[3].forEach(function (e) {
-        items.push({ block: e.blockNumber, text: 'Vault deposit: ' + fmt(e.args.amount, 4) + ' USDC by ' + shortAddr(e.args.user), hash: e.transactionHash });
-      });
-      results[4].forEach(function (e) {
-        items.push({ block: e.blockNumber, text: 'Vault withdraw: ' + fmt(e.args.amount, 4) + ' USDC by ' + shortAddr(e.args.user), hash: e.transactionHash });
-      });
-      results[5].forEach(function (e) {
-        items.push({ block: e.blockNumber, text: 'Quote: ' + e.args.symbol + ' = ' + (Number(e.args.price) / 1e6) + ' by ' + shortAddr(e.args.poster), hash: e.transactionHash });
-      });
       items.sort(function (a, b) { return b.block - a.block; });
       if (!items.length) {
-        list.innerHTML = '<p class="muted">No Bull Rome activity in the last 20,000 blocks. Be the first — make a swap, add liquidity, or post a quote.</p>';
+        list.innerHTML = '<p class="muted">No Bull Rome activity in the last 20,000 blocks. Be the first — make a swap or add liquidity.</p>';
         return;
       }
       list.innerHTML = items.slice(0, 30).map(function (it) {
@@ -554,7 +483,7 @@
 
   // ---------- contract list ----------
   function renderContracts() {
-    var names = ['HelloRome', 'BullVault', 'BullBoard', 'BullToken', 'BullPool'];
+    var names = ['BullToken', 'BullPool'];
     var html = '';
     names.forEach(function (n) {
       var a = ADDR[n];
@@ -579,9 +508,6 @@
   $('bridgeBtn').addEventListener('click', bridge);
   $('addLpBtn').addEventListener('click', addLiquidity);
   $('removeLpBtn').addEventListener('click', removeLiquidity);
-  $('vaultDepositBtn').addEventListener('click', vaultDeposit);
-  $('vaultWithdrawBtn').addEventListener('click', vaultWithdraw);
-  $('boardPostBtn').addEventListener('click', postQuote);
   $('activityRefresh').addEventListener('click', refreshActivity);
 
   if (window.ethereum) {

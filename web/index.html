@@ -226,40 +226,6 @@
     <p class="note">Swaps run on the BullPool contract with a 0.3% fee. Testnet only — test USDC and BULL have no real value.</p>
     <div class="log" id="connectLog"></div>
 
-    <div class="grid" style="margin-top: 20px;">
-      <div class="card" id="vaultCard">
-        <h2>🏦 Vault</h2>
-        <p class="sub">Deposit test USDC into the BullVault, or withdraw it again.</p>
-        <div class="stat"><span>My vault balance</span><b id="vaultMine">—</b></div>
-        <div class="stat"><span>Total deposited</span><b id="vaultTotal">—</b></div>
-        <label for="vaultAmount">Amount (test USDC)</label>
-        <input id="vaultAmount" type="number" min="0" step="0.01" placeholder="0.1">
-        <div class="row">
-          <button id="vaultDepositBtn" disabled>Deposit</button>
-          <button id="vaultWithdrawBtn" class="secondary" disabled>Withdraw</button>
-        </div>
-        <div class="log" id="vaultLog"></div>
-      </div>
-
-      <div class="card" id="boardCard">
-        <h2>📋 Price Board</h2>
-        <p class="sub">Post a price quote for any symbol, or read the latest quote.</p>
-        <div class="stat"><span>ROME/USDC latest</span><b id="boardPrice">—</b></div>
-        <div class="stat"><span>Total quotes posted</span><b id="boardCount">—</b></div>
-        <div class="row">
-          <div>
-            <label for="boardSymbol">Symbol</label>
-            <input id="boardSymbol" type="text" value="ROME/USDC" placeholder="ROME/USDC">
-          </div>
-          <div>
-            <label for="boardPriceInput">Price (e.g. 1.00)</label>
-            <input id="boardPriceInput" type="number" min="0" step="0.000001" placeholder="1.00">
-          </div>
-        </div>
-        <button id="boardPostBtn" disabled>Post quote</button>
-        <div class="log" id="boardLog"></div>
-      </div>
-    </div>
   </section>
 
   <!-- ============ POOLS VIEW ============ -->
@@ -299,7 +265,7 @@
   <section class="view" id="view-activity">
     <div class="card">
       <h2>📊 Recent activity</h2>
-      <p class="sub">Latest on-chain events from the Bull Rome contracts (swaps, liquidity, vault, quotes).</p>
+      <p class="sub">Latest on-chain events from the Bull Rome contracts (swaps and liquidity).</p>
       <button id="activityRefresh" class="small">Refresh</button>
       <div id="activityList" style="margin-top: 10px;"><p class="muted">Loading…</p></div>
       <div class="log" id="activityLog"></div>
@@ -328,7 +294,7 @@
 </main>
 
 <footer>
-  Bull Rome — testnet DEX on Rome Hadrian (Chain ID 200010). Swaps run on the BullPool contract, vault on BullVault, quotes on BullBoard. Testnet only — no real value.
+  Bull Rome — testnet DEX on Rome Hadrian (Chain ID 200010). Swaps run on the BullPool contract. Testnet only — no real value.
   <div class="contracts">
     BullPool <a class="mono" href="https://via-hadrian.testnet.romeprotocol.xyz/address/0x6965E94A071eA1AF1e973a2AcCd7F73644677733" target="_blank" rel="noopener">0x6965…7733</a>
     · BullToken <a class="mono" href="https://via-hadrian.testnet.romeprotocol.xyz/address/0xaC59e20d1fE4c88d50f892aB36d11Ea8d686f2D6" target="_blank" rel="noopener">0xaC59…f2D6</a>
