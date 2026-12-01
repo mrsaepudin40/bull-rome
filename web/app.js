@@ -206,17 +206,29 @@
 
   // Fund leg: move `amount6dp` devnet USDC from the wallet's ATA into the
   // synthetic's ATA (ActivateAta, wallet-signed). Covers swap value + gas.
+  // The synthetic may already hold USDC from an earlier interrupted attempt
+  // (fund leg confirmed, swap never sent) — fund only the shortfall, and
+  // skip the funding transaction entirely when it already holds enough.
   async function solFundLeg(amount6dp, logId, label) {
     var R = window.RomeSDK;
     var mint = new R.PublicKey(ROME_SOL.usdcMint);
+    var synthPda = R.deriveAuthorityPda(solSynthetic, ROME_SOL.programId);
+    var synthAta = R.getAssociatedTokenAddressSync(mint, synthPda, true);
+    var synthBal = await solConn.getTokenAccountBalance(synthAta).catch(function () { return null; });
+    var synthAmt = synthBal ? BigInt(synthBal.value.amount) : 0n;
+    var toFund = amount6dp > synthAmt ? amount6dp - synthAmt : 0n;
+    if (toFund === 0n) {
+      log(logId, label + ' — synthetic already holds ' + (Number(synthAmt) / 1e6) + ' USDC, no funding needed.', 'ok');
+      return null;
+    }
     var walletAta = R.getAssociatedTokenAddressSync(mint, solPubkey, false);
     var have = await solConn.getTokenAccountBalance(walletAta).catch(function () { return null; });
     var haveAmt = have ? BigInt(have.value.amount) : 0n;
-    if (haveAmt < amount6dp) {
-      throw new Error('insufficient devnet USDC in the Solana wallet (have ' + (Number(haveAmt) / 1e6) + ', need ' + (Number(amount6dp) / 1e6) + '). Get devnet USDC from the Circle faucet (Solana devnet) or bridge some in.');
+    if (haveAmt < toFund) {
+      throw new Error('insufficient devnet USDC in the Solana wallet (have ' + (Number(haveAmt) / 1e6) + ', need ' + (Number(toFund) / 1e6) + ' more; synthetic already holds ' + (Number(synthAmt) / 1e6) + '). Get devnet USDC from the Circle faucet (Solana devnet) or bridge some in.');
     }
-    var ixs = R.buildFundLeg({ programId: ROME_SOL.programId, chainId: ROME_SOL.chainId, mint: mint, amount: amount6dp, wallet: solPubkey, synthetic: solSynthetic });
-    log(logId, label + ' — fund leg: moving ' + (Number(amount6dp) / 1e6) + ' USDC from your wallet to the synthetic account…');
+    var ixs = R.buildFundLeg({ programId: ROME_SOL.programId, chainId: ROME_SOL.chainId, mint: mint, amount: toFund, wallet: solPubkey, synthetic: solSynthetic });
+    log(logId, label + ' — fund leg: moving ' + (Number(toFund) / 1e6) + ' USDC from your wallet to the synthetic account…');
     var res = await R.submitSolanaInstructions(ixs, { connection: solConn, feePayer: solPubkey, signTransaction: solSignTransaction });
     log(logId, label + ' — fund leg confirmed: ' + res.signature + ' (' + solscanLink(res.signature) + ')', 'ok');
     return res.signature;
