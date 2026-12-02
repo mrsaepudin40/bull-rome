@@ -6,7 +6,7 @@
 (function () {
   'use strict';
 
-  var APP_VERSION = '20261202-wsol'; // bump on every deploy; logged on each swap so the log proves which code ran
+  var APP_VERSION = '20261202-usdc-rail-fix'; // bump on every deploy; logged on each swap so the log proves which code ran
   var CFG = window.BULL_ABI;
   var ADDR = CFG.ADDRESSES;
   var ABI = CFG.ABI;
@@ -1186,10 +1186,25 @@
       var R = window.RomeSDK;
       var mintPk = new R.PublicKey(ROME_SOL.usdcMint);
       var walletAta = R.getAssociatedTokenAddressSync(mintPk, solPubkey).toBase58();
-      // The bridge authority is an off-curve address (a PDA): the ATA
-      // derivation needs allowOwnerOffCurve=true (verified in the dry-run —
-      // false throws, true matches the quote's bridge ATA).
-      var bridgeAta = R.getAssociatedTokenAddressSync(mintPk, new R.PublicKey(BRIDGE_SOL_OWNER), true).toBase58();
+      // The ATA owner depends on the destination (verified live 2 Dec 2026
+      // against real quotes for BOTH destinations — the earlier code
+      // hardcoded the bridge authority 5N3TkQN4... and wrongly refused
+      // the synthetic quote):
+      // - Trading wallet (synthetic): the USDC lands in the synthetic's own
+      //   USDC ATA, owned by its authority PDA (deriveAuthorityPda, the
+      //   same derivation the swap fund/sweep legs use) — e.g. HoSSmt7n...
+      //   / CcGqM1Px... for sol7777.
+      // - Deployer: the USDC lands in an ATA owned by the Rome bridge
+      //   authority 5N3TkQN4... (ATA ASThSitD...), and the orchestrator
+      //   credits the deployer. The ATA derivation needs
+      //   allowOwnerOffCurve=true in both cases (off-curve PDA owners).
+      var bridgeOwner;
+      if (dest === 'deployer') {
+        bridgeOwner = BRIDGE_SOL_OWNER;
+      } else {
+        bridgeOwner = R.deriveAuthorityPda(solSynthetic, ROME_SOL.programId).toBase58();
+      }
+      var bridgeAta = R.getAssociatedTokenAddressSync(mintPk, new R.PublicKey(bridgeOwner), true).toBase58();
       var ATA_PROG = 'ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL';
       var TOKEN_PROG = 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA';
       var SYS_PROG = '11111111111111111111111111111111';
@@ -1197,7 +1212,7 @@
       var ix0data = b64ToBytes(ixs[0].data);
       if (ix0data.length !== 1 || ix0data[0] !== 1) throw new Error('quote instruction 0 is not ATA create-idempotent — refusing to sign');
       if (ixs[0].keys[0].pubkey !== solPubkey.toBase58() || ixs[0].keys[1].pubkey !== bridgeAta
-        || ixs[0].keys[2].pubkey !== BRIDGE_SOL_OWNER || ixs[0].keys[3].pubkey !== ROME_SOL.usdcMint
+        || ixs[0].keys[2].pubkey !== bridgeOwner || ixs[0].keys[3].pubkey !== ROME_SOL.usdcMint
         || ixs[0].keys[4].pubkey !== SYS_PROG || ixs[0].keys[5].pubkey !== TOKEN_PROG) {
         throw new Error('quote instruction 0 keys do not match the expected ATA creation (wallet / bridge ATA / bridge owner / USDC mint) — refusing to sign');
       }
