@@ -6,7 +6,7 @@
 (function () {
   'use strict';
 
-  var APP_VERSION = '20261202-new4-pools'; // bump on every deploy; logged on each swap so the log proves which code ran
+  var APP_VERSION = '20261202-bridge-proxy'; // bump on every deploy; logged on each swap so the log proves which code ran
   var CFG = window.BULL_ABI;
   var ADDR = CFG.ADDRESSES;
   var ABI = CFG.ABI;
@@ -29,7 +29,10 @@
     decimals: 18,
     explorer: 'https://sepolia.etherscan.io/',
   };
-  var BRIDGE_API = 'https://bridge-api.devnet.romeprotocol.xyz';
+  // Same-origin proxy: the Worker at /api/bridge/* forwards to the Rome
+  // Bridge API. The bridge API sends no CORS headers, so a browser fetch to
+  // it directly always fails ("Failed to fetch"); the proxy fixes that.
+  var BRIDGE_API = '/api/bridge';
   var SEPOLIA_USDC = '0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238'; // 6 decimals
   var SEPOLIA_USDC_ABI = [
     'function balanceOf(address) view returns (uint256)',
@@ -785,7 +788,7 @@
 
       setBridgeStep('quote', 'active');
       log('bridgeLog', 'Requesting quote for ' + amountStr + ' test USDC…');
-      var qres = await fetch(BRIDGE_API + '/v1/quote', {
+      var qres = await fetch(BRIDGE_API + '/quote', {
         method: 'POST', headers: { 'content-type': 'application/json' },
         body: JSON.stringify({
           asset: 'USDC', direction: 'to-rome', sourceChain: 'eip155:11155111',
@@ -845,7 +848,7 @@
       setBridgeStep('register', 'active');
       var body = { quoteId: quote.quoteId, step1TxHash: burnTx };
       if (sig) body.userSettleSig = sig;
-      var tres = await fetch(BRIDGE_API + '/v1/transfers', {
+      var tres = await fetch(BRIDGE_API + '/transfers', {
         method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
       });
       var rec = await tres.json();
@@ -858,7 +861,7 @@
       var started = Date.now();
       var poll = async function () {
         try {
-          var s = await (await fetch(BRIDGE_API + '/v1/transfers/' + rec.id)).json();
+          var s = await (await fetch(BRIDGE_API + '/transfers/' + rec.id)).json();
           var st = s.outcome || s.status || s.claimState || 'pending';
           log('bridgeLog', '[' + Math.round((Date.now() - started) / 60000) + 'm] status: ' + st);
           if (st === 'complete' || st === 'completed') {
@@ -926,7 +929,7 @@
     try {
       setBridgeStep('quote', 'active', 'bridgeSolSteps');
       log('bridgeLog', 'Requesting SOL quote: ' + amountSol + ' SOL → Hadrian, recipient ' + recipient + '…');
-      var qres = await fetch(BRIDGE_API + '/v1/quote', {
+      var qres = await fetch(BRIDGE_API + '/quote', {
         method: 'POST', headers: { 'content-type': 'application/json' },
         body: JSON.stringify({
           asset: 'SOL', direction: 'to-rome', sourceChain: SOLANA_DEVNET_CHAIN,
@@ -1005,7 +1008,7 @@
       var rec = null;
       for (var attempt = 1; attempt <= 5; attempt++) {
         try {
-          var tres = await fetch(BRIDGE_API + '/v1/transfers', {
+          var tres = await fetch(BRIDGE_API + '/transfers', {
             method: 'POST', headers: { 'content-type': 'application/json' },
             body: JSON.stringify({ quote: quote, step1TxHash: sig }),
           });
@@ -1027,7 +1030,7 @@
       while (!done && Date.now() - started < 60000) {
         await new Promise(function (r) { setTimeout(r, 5000); });
         try {
-          var s = await (await fetch(BRIDGE_API + '/v1/transfers/' + rec.id)).json();
+          var s = await (await fetch(BRIDGE_API + '/transfers/' + rec.id)).json();
           var st = s.outcome || s.status || s.claimState || 'pending';
           log('bridgeLog', 'status: ' + st);
           if (st === 'complete' || st === 'completed') { done = true; }
