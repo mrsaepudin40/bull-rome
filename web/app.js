@@ -6,7 +6,7 @@
 (function () {
   'use strict';
 
-  var APP_VERSION = '98e930e-outoffund-fix'; // bump on every deploy; logged on each swap so the log proves which code ran
+  var APP_VERSION = '20261202-new4-pools'; // bump on every deploy; logged on each swap so the log proves which code ran
   var CFG = window.BULL_ABI;
   var ADDR = CFG.ADDRESSES;
   var ABI = CFG.ABI;
@@ -49,19 +49,25 @@
   var bridgePollTimer = null;
   var sepoliaUsdcBal = null; // BigInt, 6dp Sepolia USDC balance of the EVM wallet
   var solLamportsBal = null; // number, lamports in the connected Solana wallet
-  var walletBalances = { USDC: null, BULL: null, wETH: null, TSOL: null, TUSDC: null };
+  var walletBalances = { USDC: null, BULL: null, wETH: null, TSOL: null, TUSDC: null, USDT: null, tROME: null, wBTC: null, wUSDC: null };
 
   // ---------- token registry (all pools are USDC-based) ----------
   // wETH is the real Rome wrapper (bridged via Wormhole); TSOL/TUSDC are
   // synthetic test tokens, clearly labeled, until real wSOL/wUSDC are bridged.
+  // USDT, tROME, wBTC, wUSDC are real bridged wrappers (2 Dec 2026) — their
+  // pools are deployed but NOT seeded yet, so they show as "(no liquidity)".
   var TOKENS = {
     USDC:  { symbol: 'USDC',  address: null,            decimals: 18, pool: null,              dot: 'usdc',  dotChar: '$',  synthetic: false },
     BULL:  { symbol: 'BULL',  address: ADDR.BullToken,  decimals: 18, pool: ADDR.BullPool,     dot: 'bull',  dotChar: '🐂', synthetic: false },
     wETH:  { symbol: 'wETH',  address: ADDR.WETH,       decimals: 8,  pool: ADDR.BullPoolWETH, dot: 'weth',  dotChar: 'Ξ',  synthetic: false },
     TSOL:  { symbol: 'TSOL',  address: ADDR.TSOL,       decimals: 18, pool: ADDR.BullPoolTSOL, dot: 'tsol',  dotChar: '◎',  synthetic: true },
     TUSDC: { symbol: 'TUSDC', address: ADDR.TUSDC,      decimals: 18, pool: ADDR.BullPoolTUSDC, dot: 'tusdc', dotChar: '$',  synthetic: true },
+    USDT:  { symbol: 'USDT',  address: ADDR.USDT,       decimals: 6,  pool: ADDR.BullPoolUSDT, dot: 'usdt',  dotChar: '₮',  synthetic: false },
+    tROME: { symbol: 'tROME', address: ADDR.TROME,      decimals: 9,  pool: ADDR.BullPoolTROME, dot: 'trome', dotChar: 'R',  synthetic: false },
+    wBTC:  { symbol: 'wBTC',  address: ADDR.WBTC,       decimals: 9,  pool: ADDR.BullPoolWBTC, dot: 'wbtc',  dotChar: '₿',  synthetic: false },
+    wUSDC: { symbol: 'wUSDC', address: ADDR.WUSDC,      decimals: 6,  pool: ADDR.BullPoolWUSDC, dot: 'wusdc', dotChar: '◈',  synthetic: false },
   };
-  var POOL_SYMS = ['BULL', 'wETH', 'TSOL', 'TUSDC'];
+  var POOL_SYMS = ['BULL', 'wETH', 'TSOL', 'TUSDC', 'USDT', 'tROME', 'wBTC', 'wUSDC'];
   function tokenFor(sym) { return TOKENS[sym]; }
   function poolFor(sym) { // pool contract for a non-USDC token
     var t = TOKENS[sym];
@@ -80,28 +86,33 @@
   }
   function otherToken() { return paySym === 'USDC' ? recvSym : paySym; }
 
-  // ---------- Rome SPL wrapper one-time grant (wETH only) ----------
-  // The real wETH wrapper moves a user's tokens as its SPL delegate. Without
+  // ---------- Rome SPL wrapper one-time grant (real wrappers only) ----------
+  // The real wrappers move a user's tokens as their SPL delegate. Without
   // this grant every transfer/transferFrom reverts with SPL error 0x4
   // (OwnerMismatch) — see docs.rome.builders/core-concepts/token-interop.
   // The grant is one call to the HelperProgram precompile (0xFF..09):
   // approve_spl(wrapper, 2^64-1, mint). Check with isEnabled(user).
+  // BULL/TSOL/TUSDC are plain Hadrian ERC-20s, NOT SPL wrappers — no grant.
   var HELPER_PRECOMPILE = '0xFF00000000000000000000000000000000000009';
   var HELPER_ABI = ['function approve_spl(address spender, uint64 amount, bytes32 mint) external'];
   var WRAPPER_ABI = [
     'function isEnabled(address user) view returns (bool)',
     'function mint_id() view returns (bytes32)',
   ];
+  var SPL_WRAPPER_SYMS = ['wETH', 'USDT', 'tROME', 'wBTC', 'wUSDC'];
+  var SPL_WRAPPER_ADDR_KEY = { wETH: 'WETH', USDT: 'USDT', tROME: 'TROME', wBTC: 'WBTC', wUSDC: 'WUSDC' };
+  function isSplWrapper(sym) { return SPL_WRAPPER_SYMS.indexOf(sym) !== -1; }
   async function ensureWrapperGrant(sym, logId) {
-    if (sym !== 'wETH' || !account) return;
-    var wrap = new ethers.Contract(ADDR.WETH, WRAPPER_ABI, readProvider);
+    if (!isSplWrapper(sym) || !account) return;
+    var wrapAddr = ADDR[SPL_WRAPPER_ADDR_KEY[sym]];
+    var wrap = new ethers.Contract(wrapAddr, WRAPPER_ABI, readProvider);
     if (await wrap.isEnabled(account)) return;
     var mint = await wrap.mint_id();
-    log(logId, 'wETH needs a one-time on-chain grant (Rome SPL wrapper) — approve in your wallet…');
+    log(logId, sym + ' needs a one-time on-chain grant (Rome SPL wrapper) — approve in your wallet…');
     var helper = new ethers.Contract(HELPER_PRECOMPILE, HELPER_ABI, signer);
     await sendAndWait(
-      helper.approve_spl(ADDR.WETH, 18446744073709551615n, mint, { gasLimit: 500000 }),
-      logId, 'Enable wETH (one-time grant)');
+      helper.approve_spl(wrapAddr, 18446744073709551615n, mint, { gasLimit: 500000 }),
+      logId, 'Enable ' + sym + ' (one-time grant)');
   }
 
   // ---------- Solana lane (Phantom/Solflare) — Rome's legacy lane ----------
@@ -287,18 +298,21 @@
     }
   }
 
-  // wETH grant for the synthetic address, same approve_spl call as the EVM
-  // path, submitted through the Solana lane instead.
+  // SPL wrapper grant for the synthetic address, same approve_spl call as
+  // the EVM path, submitted through the Solana lane instead. Covers all
+  // real wrappers (wETH, USDT, tROME, wBTC, wUSDC); BULL/TSOL/TUSDC need
+  // no grant.
   async function ensureWrapperGrantSolana(sym, logId) {
-    if (sym !== 'wETH' || !solSynthetic) return;
-    var wrap = new ethers.Contract(ADDR.WETH, WRAPPER_ABI, readProvider);
+    if (!isSplWrapper(sym) || !solSynthetic) return;
+    var wrapAddr = ADDR[SPL_WRAPPER_ADDR_KEY[sym]];
+    var wrap = new ethers.Contract(wrapAddr, WRAPPER_ABI, readProvider);
     if (await wrap.isEnabled(solSynthetic)) return;
     var mint = await wrap.mint_id();
-    log(logId, 'wETH needs a one-time on-chain grant for the synthetic address — approve in your Solana wallet…');
-    var data = new ethers.Interface(HELPER_ABI).encodeFunctionData('approve_spl', [ADDR.WETH, 18446744073709551615n, mint]);
+    log(logId, sym + ' needs a one-time on-chain grant for the synthetic address — approve in your Solana wallet…');
+    var data = new ethers.Interface(HELPER_ABI).encodeFunctionData('approve_spl', [wrapAddr, 18446744073709551615n, mint]);
     var grantFee = await laneFee(HELPER_PRECOMPILE, data, undefined, LANE_GAS_SIMPLE);
     var res = await window.RomeSDK.submitRomeTxSolanaLane(solDeps(), { to: HELPER_PRECOMPILE, data: data, fee: grantFee });
-    log(logId, 'wETH grant confirmed: ' + res.signature + ' (' + solscanLink(res.signature) + ')', 'ok');
+    log(logId, sym + ' grant confirmed: ' + res.signature + ' (' + solscanLink(res.signature) + ')', 'ok');
   }
 
   // Swap through the Solana lane. Buy (USDC -> token) is the primary path:
@@ -337,7 +351,7 @@
           feeApprove = await laneFee(tokAddr, approveData, undefined, LANE_GAS_SIMPLE);
           fundNeed += laneFeeCost6dp(feeApprove);
         }
-        if (paySym === 'wETH' || paySym === 'wSOL') fundNeed += (LANE_GAS_SIMPLE * feeSwap.maxFeePerGas) / 1000000000000n; // grant reservation
+        if (isSplWrapper(paySym) || paySym === 'wSOL') fundNeed += (LANE_GAS_SIMPLE * feeSwap.maxFeePerGas) / 1000000000000n; // grant reservation
         await solFundLeg(fundNeed, 'swapLog', 'Swap ' + paySym + ' → USDC (Solana lane)');
         await ensureWrapperGrantSolana(paySym, 'swapLog');
         if (feeApprove) {
@@ -520,6 +534,7 @@
   function clearWalletBalances() {
     walletBalances.USDC = null; walletBalances.BULL = null;
     walletBalances.wETH = null; walletBalances.TSOL = null; walletBalances.TUSDC = null;
+    walletBalances.USDT = null; walletBalances.tROME = null; walletBalances.wBTC = null; walletBalances.wUSDC = null;
     updateDirectionUI();
   }
 
@@ -1216,6 +1231,14 @@
       ['BullPool (USDC/TSOL)', ADDR.BullPoolTSOL],
       ['TUSDC (Test USDC ★ synthetic)', ADDR.TUSDC],
       ['BullPool (USDC/TUSDC)', ADDR.BullPoolTUSDC],
+      ['USDT (Rome USDT)', ADDR.USDT],
+      ['BullPool (USDC/USDT) — no liquidity yet', ADDR.BullPoolUSDT],
+      ['tROME (Rome tROME, bridged Ostia coin)', ADDR.TROME],
+      ['BullPool (USDC/tROME) — no liquidity yet', ADDR.BullPoolTROME],
+      ['wBTC (Rome wBTC)', ADDR.WBTC],
+      ['BullPool (USDC/wBTC) — no liquidity yet', ADDR.BullPoolWBTC],
+      ['wUSDC (Rome wUSDC — NOT native USDC)', ADDR.WUSDC],
+      ['BullPool (USDC/wUSDC) — no liquidity yet', ADDR.BullPoolWUSDC],
     ];
     var html = '';
     entries.forEach(function (en) {
@@ -1266,6 +1289,20 @@
       }
     });
   }
+  // Pools deployed but with NO liquidity yet (USDT, tROME, wBTC, wUSDC) —
+  // disable their options too, so nobody can quote/swap against an empty
+  // pool. Remove a symbol from this list once its pool is seeded.
+  ['USDT', 'tROME', 'wBTC', 'wUSDC'].forEach(function (sym) {
+    ['payTokenSel', 'receiveTokenSel', 'lpPoolSel'].forEach(function (id) {
+      var sel = $(id);
+      for (var i = 0; i < sel.options.length; i++) {
+        if (sel.options[i].value === sym) {
+          sel.options[i].disabled = true;
+          sel.options[i].textContent = sel.options[i].textContent + ' (no liquidity)';
+        }
+      }
+    });
+  });
   $('bridgeBtn').addEventListener('click', bridge);
   $('bridgeDirUsdc').addEventListener('click', function () { setBridgeDir('usdc'); });
   $('bridgeDirSol').addEventListener('click', function () { setBridgeDir('sol'); });

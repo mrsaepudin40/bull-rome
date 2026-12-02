@@ -129,6 +129,58 @@
     "addLiquidityTx": "0x8a511ede530e5c77b7aa897024670387d5f268291029629649442adb10c199de"
    },
    "note": "Real wETH needs a one-time SPL grant per wallet (approve_spl on Helper precompile 0xFF..09) before transfer/transferFrom works; deployer grant tx 0xe17d3f780b6634e6c9f0ea3069d68c02ae994ad3d1776165b85dbe4eb655379c."
+  },
+  {
+   "address": "0x5099A70b9Af487B7569256374b5A6bF4cC7fe225",
+   "block": 528479212,
+   "deployTx": "0x3ca35c5b82765da23ffe0398c5c9b7e55ad405916e6da60cd5c9d7c788586e43",
+   "deployedAt": "2026-12-02",
+   "gasUsed": "21294501",
+   "name": "BullPool-USDT",
+   "token": "0xbdff7cae5b3fec6e758f05b3f8172a85d6ce9fac",
+   "tokenSymbol": "USDT",
+   "tokenDecimals": 6,
+   "matchId": "282",
+   "note": "No liquidity seeded (deployer holds 0 USDT). Pool disabled in UI as '(no liquidity)' until seeded."
+  },
+  {
+   "address": "0x52E30fB5F9b00423B5487F3987FE383f8604a583",
+   "block": 528479250,
+   "deployTx": "0xb026490562d80f8dcca72852aade679389cfeaf745103b0d13fbf6e4d71c7d3a",
+   "deployedAt": "2026-12-02",
+   "gasUsed": "21294501",
+   "name": "BullPool-TROME",
+   "token": "0x518ccb47cd145b9cf1f65dd6adb6ba5f579274c5",
+   "tokenSymbol": "tROME",
+   "tokenDecimals": 9,
+   "matchId": "283",
+   "note": "Real bridged Ostia coin wrapper (NOT synthetic). No liquidity seeded (deployer holds 0 tROME). Pool disabled in UI as '(no liquidity)' until seeded."
+  },
+  {
+   "address": "0x568b25EaC76d7A7Ae90E9d7451d57B5EBE5d013F",
+   "block": 528479286,
+   "deployTx": "0x684ab429556738973fead4aef8716a3ad4e0fc249730e6dd87c9aca95d86c81b",
+   "deployedAt": "2026-12-02",
+   "gasUsed": "21294501",
+   "name": "BullPool-WBTC",
+   "token": "0x94834153ea70219d44edfe295697ff0c204ec68c",
+   "tokenSymbol": "wBTC",
+   "tokenDecimals": 9,
+   "matchId": "284",
+   "note": "No liquidity seeded (deployer holds 0 wBTC). Pool disabled in UI as '(no liquidity)' until seeded."
+  },
+  {
+   "address": "0x76DA50feb9Dd4c39Dd683b90493C49e744e0647a",
+   "block": 528479322,
+   "deployTx": "0x6e4711db122d2173df4f1cc89a2287ca1bf71426d98d9254a27fb15105040493",
+   "deployedAt": "2026-12-02",
+   "gasUsed": "21294501",
+   "name": "BullPool-WUSDC",
+   "token": "0xbce339ba4c3a8de3bb8af1c5539e6ac11da3112d",
+   "tokenSymbol": "wUSDC",
+   "tokenDecimals": 6,
+   "matchId": "285",
+   "note": "SPL-wrapped USDC, a DIFFERENT token from native Hadrian USDC gas token. No liquidity seeded (deployer holds 0 wUSDC). Pool disabled in UI as '(no liquidity)' until seeded."
   }
  ],
  "deployer": "0xb8dce4df4d857286dcf04a80c86b1a5e20c51219",
