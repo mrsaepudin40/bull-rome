@@ -6,7 +6,7 @@
 (function () {
   'use strict';
 
-  var APP_VERSION = '20261202-usdc-rail-fix'; // bump on every deploy; logged on each swap so the log proves which code ran
+  var APP_VERSION = '20261202-v1-deposit'; // bump on every deploy; logged on each swap so the log proves which code ran
   var CFG = window.BULL_ABI;
   var ADDR = CFG.ADDRESSES;
   var ABI = CFG.ABI;
@@ -937,12 +937,232 @@
     return v;
   }
 
+  // ── Solana deposit lane: SIMD-0385 v1 wire via the bridge server ──
+  // (verified 2 Dec 2026 against the official bridge page's JS + live API
+  // probes — the quote's step 1 is a v1 wire, NOT a legacy transaction.
+  // The old flow built a legacy tx with Phantom's default priority fee
+  // (375,000 microLamports, no loaded-accounts-size) and registered via
+  // POST /v1/transfers — the server rejected it twice: first "client-
+  // supplied quote is disabled" (transfers wants a quoteId, not a quote
+  // object), then "source tx not found on Ethereum" (transfers only
+  // registers EVM burns). The USDC deposit then sat unregistered in the
+  // synthetic's ATA while the SOL deposit only landed because the
+  // orchestrator watches the SOL bridge ATA. The correct flow: build the
+  // v1 wire EXACTLY as the quote specifies, sign it (Wallet Standard,
+  // no broadcast), and let the bridge server send + register it via
+  // POST /v1/solana/send {quoteId, tx}.)
+  var solStdWallets = [];
+  function registerStdWallets() {
+    for (var i = 0; i < arguments.length; i++) {
+      if (arguments[i] && solStdWallets.indexOf(arguments[i]) < 0) solStdWallets.push(arguments[i]);
+    }
+  }
+  var solStdApi = { register: registerStdWallets };
+  window.addEventListener('wallet-standard:register-wallet', function (ev) {
+    try { if (ev && typeof ev.detail === 'function') ev.detail(solStdApi); } catch (e) { /* ignore */ }
+  });
+  function discoverSolWallets() {
+    try { window.dispatchEvent(new CustomEvent('wallet-standard:app-ready', { detail: solStdApi })); } catch (e) { /* ignore */ }
+  }
+  discoverSolWallets();
+  function solWalletName() {
+    if (!solWallet) return 'Solana wallet';
+    if (solWallet.isPhantom || (window.phantom && window.phantom.solana === solWallet)) return 'Phantom';
+    if (solWallet.isSolflare || window.solflare === solWallet) return 'Solflare';
+    if (solWallet.isBackpack || (window.backpack && (window.backpack.solana === solWallet || window.backpack === solWallet))) return 'Backpack';
+    return 'Solana wallet';
+  }
+  // The connected provider's Wallet Standard twin, found by name; returns
+  // {account, signTransaction} for the v1 wire. (The injected provider's
+  // own signTransaction only takes web3.js Transactions, which cannot
+  // express a SIMD-0385 v1 wire.)
+  async function solStandardSigner() {
+    var name = solWalletName();
+    var w = solStdWallets.find(function (x) { return x.name === name; });
+    if (!w) {
+      discoverSolWallets();
+      w = solStdWallets.find(function (x) { return x.name === name; });
+    }
+    var signTx = w && w.features && w.features['solana:signTransaction'];
+    if (!signTx || !signTx.signTransaction) throw new Error(name + ' cannot sign a Solana transaction over Wallet Standard (solana:signTransaction), which this deposit needs. Update the wallet extension.');
+    var connect = w.features['standard:connect'];
+    var ready = (w.accounts && w.accounts.length) || !connect || !connect.connect ? Promise.resolve() : connect.connect();
+    await ready;
+    var account = (w.accounts || []).find(function (a) { return a.address === solPubkey.toBase58(); });
+    if (!account) throw new Error(name + ' has no account for the connected address. Switch accounts in the wallet and try again.');
+    return { account: account, signTransaction: signTx.signTransaction };
+  }
+  // The deposit as a SIMD-0385 v1 wire (message + one empty 64-byte
+  // signature slot). Ported verbatim from the official bridge page's
+  // solEncodeV1 (itself ported from the Aave app's encodeV1Message):
+  // addresses signers first, writable before read-only, the payer first;
+  // the compute-unit limit, loaded-accounts limit and priority fee come
+  // from the quote (u.v1). `u` is step.unsignedTx from the quote.
+  function solEncodeV1(u, blockhash) {
+    var R = window.RomeSDK;
+    var metas = {};
+    var list = [];
+    var touch = function (key, signer, writable) {
+      var k = key.toBase58();
+      var m = metas[k];
+      if (m) { m.signer = m.signer || signer; m.writable = m.writable || writable; }
+      else { m = { key: key, signer: signer, writable: writable, n: list.length }; metas[k] = m; list.push(m); }
+    };
+    var payer = new R.PublicKey(u.feePayer);
+    touch(payer, true, true);
+    var ixs = u.instructions.map(function (ix) {
+      return {
+        program: new R.PublicKey(ix.programId),
+        keys: ix.keys.map(function (k) { return { pubkey: new R.PublicKey(k.pubkey), isSigner: k.isSigner, isWritable: k.isWritable }; }),
+        data: b64ToBytes(ix.data),
+      };
+    });
+    ixs.forEach(function (ix) {
+      touch(ix.program, false, false);
+      ix.keys.forEach(function (k) { touch(k.pubkey, k.isSigner, k.isWritable); });
+    });
+    var rank = function (m) { return m.signer ? (m.writable ? 0 : 1) : (m.writable ? 2 : 3); };
+    var payerKey = payer.toBase58();
+    list.sort(function (a, b) { return rank(a) - rank(b) || (a.key.toBase58() === payerKey ? -1 : b.key.toBase58() === payerKey ? 1 : 0) || a.n - b.n; });
+    var index = {};
+    list.forEach(function (m, i) { index[m.key.toBase58()] = i; });
+    var signers = list.filter(function (m) { return m.signer; }).length;
+    if (signers !== 1) throw new Error('This deposit needs more than one signer, so it cannot be signed here.');
+    var out = [0x81, signers, list.filter(function (m) { return m.signer && !m.writable; }).length, list.filter(function (m) { return !m.signer && !m.writable; }).length, u.v1.priorityFeeLamports !== undefined ? 15 : 12, 0, 0, 0];
+    var bh = new R.PublicKey(blockhash).toBytes();
+    for (var i = 0; i < 32; i++) out.push(bh[i]);
+    out.push(ixs.length, list.length);
+    list.forEach(function (m) { var b = m.key.toBytes(); for (var j = 0; j < 32; j++) out.push(b[j]); });
+    var u32 = function (n) { out.push(n & 255, (n >>> 8) & 255, (n >>> 16) & 255, (n >>> 24) & 255); };
+    if (u.v1.priorityFeeLamports !== undefined) {
+      var fee = u.v1.priorityFeeLamports;
+      if (!(fee >= 0 && fee <= 9007199254740991 && Math.floor(fee) === fee)) throw new Error('This quote carries an invalid priority fee - refresh the quote.');
+      for (var fb = 0; fb < 8; fb++) { out.push(fee % 256); fee = Math.floor(fee / 256); }
+    }
+    u32(u.v1.computeUnitLimit);
+    u32(u.v1.loadedAccountsDataSize);
+    ixs.forEach(function (ix) { out.push(index[ix.program.toBase58()], ix.keys.length, ix.data.length & 255, ix.data.length >> 8); });
+    ixs.forEach(function (ix) {
+      ix.keys.forEach(function (k) { out.push(index[k.pubkey.toBase58()]); });
+      for (var j = 0; j < ix.data.length; j++) out.push(ix.data[j]);
+    });
+    for (var s = 0; s < 64; s++) out.push(0);
+    return Uint8Array.from(out);
+  }
+  // Base58 of bytes (the Solana transaction signature of a v1 wire is its
+  // single 64-byte signature slot, which follows the message).
+  function solB58(bytes) {
+    var alphabet = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz';
+    var digits = [];
+    for (var i = 0; i < bytes.length; i++) {
+      var carry = bytes[i];
+      for (var j = 0; j < digits.length; j++) { carry += digits[j] * 256; digits[j] = carry % 58; carry = Math.floor(carry / 58); }
+      while (carry > 0) { digits.push(carry % 58); carry = Math.floor(carry / 58); }
+    }
+    var out = '';
+    for (var k = 0; k < bytes.length && bytes[k] === 0; k++) out += '1';
+    for (var q = digits.length - 1; q >= 0; q--) out += alphabet.charAt(digits[q]);
+    return out;
+  }
+  function bytesToB64(bytes) { return Buffer.from(bytes).toString('base64'); }
+  // A 4xx the server itself made before forwarding is a definite no;
+  // anything else (timeout, 5xx, upstream-unavailable, solana-send-failed,
+  // blockhash-expired, 408/425) means the wire may already be on Solana.
+  function solSendDefiniteNo(e) {
+    var m = String(e && e.message || e);
+    if (m.indexOf('rome.bridge.upstream-unavailable') === 0 || m.indexOf('rome.bridge.solana-send-failed') === 0 || m.indexOf('rome.bridge.blockhash-expired') === 0) return false;
+    if (m.indexOf('rome.bridge.') === 0) return true;
+    return /^4[0-9][0-9]: /.test(m) && !/^4(08|25): /.test(m);
+  }
+  // Sign the quote's step 1 as a v1 wire and let the bridge server send +
+  // register it. Returns the deposit signature. On an unclear send result,
+  // polls /v1/solana/tx for the SAME signature (recovery) instead of
+  // blindly retrying — a retry would double-send the deposit.
+  async function solSendDeposit(quote, step, logId) {
+    var u = step.unsignedTx;
+    if (!u.v1) throw new Error('quote step 1 has no v1 compute budget — refresh the quote and try again.');
+    var bhRes = await fetch(BRIDGE_API + '/solana/latest-blockhash');
+    var bh = await bhRes.json();
+    if (!bh.blockhash) throw new Error('latest-blockhash failed: ' + JSON.stringify(bh).slice(0, 200));
+    var lastValid = bh.lastValidBlockHeight || 0;
+    log(logId, 'Building the v1 deposit wire (SIMD-0385, exactly as the quote specifies) — approve in your Solana wallet…');
+    var wire = solEncodeV1(u, bh.blockhash);
+    var signer = await solStandardSigner();
+    var answer = await signer.signTransaction({ account: signer.account, transaction: wire, chain: quote.solanaChain || SOLANA_DEVNET_CHAIN });
+    var signedWire = answer && answer[0] && answer[0].signedTransaction;
+    var sigBytes = signedWire && signedWire.length > 65 && signedWire[0] === 0x81 && signedWire[1] === 1 ? Array.prototype.slice.call(signedWire, signedWire.length - 64) : null;
+    if (!sigBytes || !sigBytes.some(function (b) { return b !== 0; })) throw new Error('Your wallet returned the transaction in an unexpected form, so nothing was sent. Update the wallet extension.');
+    var sig = solB58(sigBytes);
+    log(logId, 'Signed deposit ' + sig + ' — sending via the bridge server…');
+    var sent = false;
+    var sendErr = null;
+    try {
+      var sres = await Promise.race([
+        fetch(BRIDGE_API + '/solana/send', {
+          method: 'POST', headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ quoteId: quote.quoteId, tx: bytesToB64(signedWire) }),
+        }),
+        new Promise(function (_, rej) { setTimeout(function () { rej(new Error('The send did not answer in time.')); }, 30000); }),
+      ]);
+      var sjson = await sres.json().catch(function () { return null; });
+      if (sres.ok && sjson && sjson.signature === sig) { sent = true; }
+      else {
+        var detail = sjson && (sjson.detail || sjson.code || sjson.title) ? (sjson.code ? sjson.code + ': ' : '') + (sjson.detail || sjson.title || '') : ('HTTP ' + sres.status);
+        sendErr = new Error(detail);
+      }
+    } catch (e) { sendErr = e; }
+    if (!sent) {
+      if (sendErr && solSendDefiniteNo(sendErr)) throw sendErr;
+      // Unclear: the wire may already be on Solana — poll for THIS
+      // signature (same-signature recovery) instead of retrying.
+      log(logId, 'Send result unclear (' + (sendErr && sendErr.message ? sendErr.message : sendErr) + ') — checking whether the deposit landed before trying anything again…', 'warn');
+      var deadline = Date.now() + 240000;
+      var checks = 0;
+      var seen = false;
+      while (Date.now() < deadline && !seen) {
+        checks++;
+        try {
+          var fresh = await (await fetch(BRIDGE_API + '/solana/latest-blockhash')).json();
+          var expired = !!lastValid && fresh.lastValidBlockHeight - lastValid >= 160;
+          var st = await (await fetch(BRIDGE_API + '/solana/tx?signature=' + encodeURIComponent(sig))).json();
+          if (st.err || st.status !== 'unknown') { seen = true; break; }
+          if (expired) break;
+        } catch (e) { /* keep polling until the deadline */ }
+        await new Promise(function (r) { setTimeout(r, checks < 8 ? 2500 : 10000); });
+      }
+      if (!seen) throw new Error('We could not confirm whether your deposit was sent, and nothing more was asked of your wallet. Check your wallet activity / the Solana explorer before trying again — if it is there, do not try again.');
+      sent = true;
+    }
+    log(logId, 'Solana deposit sent: ' + sig + ' (' + solscanLink(sig) + ')', 'ok');
+    return sig;
+  }
+  // Best-effort: find the server-side transfer record for a deposit
+  // signature (the /solana/send flow registers it; the id is needed for
+  // status polling). Returns the record or null.
+  async function solFindTransfer(sig, recipient) {
+    var addrs = [];
+    if (recipient) addrs.push(recipient);
+    if (solPubkey) addrs.push(solPubkey.toBase58());
+    for (var a = 0; a < addrs.length; a++) {
+      try {
+        var h = await (await fetch(BRIDGE_API + '/transfers?address=' + encodeURIComponent(addrs[a]))).json();
+        var list = (h && h.transfers) || [];
+        for (var i = 0; i < list.length; i++) {
+          var t = list[i];
+          if (t.step1TxHash === sig || t.step1Tx === sig || t.signature === sig || (t.steps && t.steps[0] && t.steps[0].txHash === sig)) return t;
+        }
+      } catch (e) { /* try the next address */ }
+    }
+    return null;
+  }
+
   // Bridge SOL (Solana devnet) -> Hadrian via the Rome Solana rail.
-  // The Solana wallet signs ONE legacy transaction built verbatim from the
-  // quote's 5 instructions; the bridge then mints wSOL to the recipient's
-  // Hadrian address (~3s). After settlement, the wrapper diagnostic reads
-  // balanceOf(recipient) on all 4 candidate wrappers to identify which
-  // contract was actually credited — that is the input Phase 2 needs.
+  // The wallet signs the quote's step 1 as a SIMD-0385 v1 wire and the
+  // bridge server sends + registers it (solSendDeposit); the bridge then
+  // mints wSOL to the recipient's Hadrian address (~3s). After
+  // settlement, the wrapper diagnostic reads balanceOf(recipient) on all
+  // 4 candidate wrappers to identify which contract was actually credited
+  // — that is the input Phase 2 needs.
   async function bridgeSol() {
     if (!solPubkey || !solConn || !solWallet) {
       log('bridgeLog', 'Connect a Solana wallet first (header "Connect Solana" button, Phantom/Solflare on devnet).', 'err');
@@ -1008,67 +1228,33 @@
       }
 
       setBridgeStep('sign', 'active', 'bridgeSolSteps');
-      log('bridgeLog', 'Building the Solana transaction (5 instructions, verbatim from the quote) — approve in your Solana wallet…');
-      var R = window.RomeSDK;
-      var tx = new R.Transaction();
-      tx.feePayer = solPubkey;
-      ixs.forEach(function (ix) {
-        tx.add(new R.TransactionInstruction({
-          programId: new R.PublicKey(ix.programId),
-          keys: ix.keys.map(function (k) { return { pubkey: new R.PublicKey(k.pubkey), isSigner: !!k.isSigner, isWritable: !!k.isWritable }; }),
-          data: Buffer.from(ix.data, 'base64'),
-        }));
-      });
-      var bh = await solConn.getLatestBlockhash('confirmed');
-      tx.recentBlockhash = bh.blockhash;
-      var sig;
-      if (solWallet.signAndSendTransaction) {
-        var sent = await solWallet.signAndSendTransaction(tx);
-        sig = sent.signature || sent;
-      } else {
-        var signed = await solWallet.signTransaction(tx);
-        sig = await solConn.sendRawTransaction(signed.serialize());
-      }
-      log('bridgeLog', 'Solana tx sent: ' + sig + ' (' + solscanLink(sig) + ')');
-      var conf = await solConn.confirmTransaction(sig, 'confirmed');
-      if (conf.value && conf.value.err) throw new Error('Solana tx failed on-chain: ' + JSON.stringify(conf.value.err));
-      log('bridgeLog', 'Solana tx confirmed.', 'ok');
+      var sig = await solSendDeposit(quote, step, 'bridgeLog');
       setBridgeStep('sign', 'done', 'bridgeSolSteps');
 
       setBridgeStep('register', 'active', 'bridgeSolSteps');
-      var rec = null;
-      for (var attempt = 1; attempt <= 5; attempt++) {
-        try {
-          var tres = await fetch(BRIDGE_API + '/transfers', {
-            method: 'POST', headers: { 'content-type': 'application/json' },
-            body: JSON.stringify({ quote: quote, step1TxHash: sig }),
-          });
-          var tjson = await tres.json();
-          if (tjson.id) { rec = tjson; break; }
-          log('bridgeLog', 'Register attempt ' + attempt + ' returned no id: ' + JSON.stringify(tjson).slice(0, 200) + ' — retrying…', 'warn');
-        } catch (e) {
-          log('bridgeLog', 'Register attempt ' + attempt + ' failed (' + (e && e.message ? e.message : e) + ') — retrying…', 'warn');
-        }
-        if (attempt < 5) await new Promise(function (r) { setTimeout(r, 3000); });
-      }
-      if (!rec) throw new Error('transfer registration failed after 5 attempts — the Solana tx may still be picked up by the orchestrator; check the explorer before retrying.');
-      log('bridgeLog', 'Transfer registered: ' + rec.id, 'ok');
+      var rec = await solFindTransfer(sig, recipient);
+      if (rec) log('bridgeLog', 'Transfer registered: ' + rec.id, 'ok');
+      else log('bridgeLog', 'No transfer record found yet in history — the deposit was sent and registered server-side; the wrapper check below is the confirmation.', 'warn');
       setBridgeStep('register', 'done', 'bridgeSolSteps');
 
       setBridgeStep('poll', 'active', 'bridgeSolSteps');
       var started = Date.now();
       var done = false;
-      while (!done && Date.now() - started < 60000) {
-        await new Promise(function (r) { setTimeout(r, 5000); });
-        try {
-          var s = await (await fetch(BRIDGE_API + '/transfers/' + rec.id)).json();
-          var st = s.outcome || s.status || s.claimState || 'pending';
-          log('bridgeLog', 'status: ' + st);
-          if (st === 'complete' || st === 'completed') { done = true; }
-          else if (st === 'failed') throw new Error('bridge failed on the orchestrator side — transfer ' + rec.id);
-        } catch (e) {
-          if (e.message && e.message.indexOf('bridge failed') === 0) throw e;
-          log('bridgeLog', 'poll error (retrying): ' + e.message, 'warn');
+      if (!rec) {
+        log('bridgeLog', 'Skipping transfer-status poll (no record id) — the wrapper check below will tell whether it landed.', 'warn');
+      } else {
+        while (!done && Date.now() - started < 60000) {
+          await new Promise(function (r) { setTimeout(r, 5000); });
+          try {
+            var s = await (await fetch(BRIDGE_API + '/transfers/' + rec.id)).json();
+            var st = s.outcome || s.status || s.claimState || 'pending';
+            log('bridgeLog', 'status: ' + st);
+            if (st === 'complete' || st === 'completed') { done = true; }
+            else if (st === 'failed') throw new Error('bridge failed on the orchestrator side — transfer ' + rec.id);
+          } catch (e) {
+            if (e.message && e.message.indexOf('bridge failed') === 0) throw e;
+            log('bridgeLog', 'poll error (retrying): ' + e.message, 'warn');
+          }
         }
       }
       setBridgeStep('poll', 'done', 'bridgeSolSteps');
@@ -1129,7 +1315,10 @@
   // carries step 2 (claim-as-gas: an EVM tx to Helper 0xFF...09 that
   // converts the landed wUSDC into native gas) — that step is NEVER
   // submitted by this flow: for pool seeding the wUSDC wrapper balance
-  // must be KEPT, so the log only notes it and warns not to claim.
+  // must be KEPT, so the log only notes it and warns not to claim. The
+  // deposit is sent as a SIMD-0385 v1 wire via solSendDeposit (the bridge
+  // server broadcasts + registers it) — the legacy-tx + POST /transfers
+  // flow was rejected by the server 2 Dec 2026 (see solSendDeposit).
   async function bridgeUsdcSol() {
     if (!solPubkey || !solConn || !solWallet) {
       log('bridgeLog', 'Connect a Solana wallet first (header "Connect Solana" button, Phantom/Solflare on devnet).', 'err');
@@ -1227,66 +1416,33 @@
       }
 
       setBridgeStep('sign', 'active', 'bridgeUsdcSolSteps');
-      log('bridgeLog', 'Building the Solana transaction (2 instructions, verbatim from the quote) — approve in your Solana wallet…');
-      var tx = new R.Transaction();
-      tx.feePayer = solPubkey;
-      ixs.forEach(function (ix) {
-        tx.add(new R.TransactionInstruction({
-          programId: new R.PublicKey(ix.programId),
-          keys: ix.keys.map(function (k) { return { pubkey: new R.PublicKey(k.pubkey), isSigner: !!k.isSigner, isWritable: !!k.isWritable }; }),
-          data: Buffer.from(ix.data, 'base64'),
-        }));
-      });
-      var bh = await solConn.getLatestBlockhash('confirmed');
-      tx.recentBlockhash = bh.blockhash;
-      var sig;
-      if (solWallet.signAndSendTransaction) {
-        var sent = await solWallet.signAndSendTransaction(tx);
-        sig = sent.signature || sent;
-      } else {
-        var signed = await solWallet.signTransaction(tx);
-        sig = await solConn.sendRawTransaction(signed.serialize());
-      }
-      log('bridgeLog', 'Solana tx sent: ' + sig + ' (' + solscanLink(sig) + ')');
-      var conf = await solConn.confirmTransaction(sig, 'confirmed');
-      if (conf.value && conf.value.err) throw new Error('Solana tx failed on-chain: ' + JSON.stringify(conf.value.err));
-      log('bridgeLog', 'Solana tx confirmed.', 'ok');
+      var sig = await solSendDeposit(quote, step, 'bridgeLog');
       setBridgeStep('sign', 'done', 'bridgeUsdcSolSteps');
 
       setBridgeStep('register', 'active', 'bridgeUsdcSolSteps');
-      var rec = null;
-      for (var attempt = 1; attempt <= 5; attempt++) {
-        try {
-          var tres = await fetch(BRIDGE_API + '/transfers', {
-            method: 'POST', headers: { 'content-type': 'application/json' },
-            body: JSON.stringify({ quote: quote, step1TxHash: sig }),
-          });
-          var tjson = await tres.json();
-          if (tjson.id) { rec = tjson; break; }
-          log('bridgeLog', 'Register attempt ' + attempt + ' returned no id: ' + JSON.stringify(tjson).slice(0, 200) + ' — retrying…', 'warn');
-        } catch (e) {
-          log('bridgeLog', 'Register attempt ' + attempt + ' failed (' + (e && e.message ? e.message : e) + ') — retrying…', 'warn');
-        }
-        if (attempt < 5) await new Promise(function (r) { setTimeout(r, 3000); });
-      }
-      if (!rec) throw new Error('transfer registration failed after 5 attempts — the Solana tx may still be picked up by the orchestrator; check the explorer before retrying.');
-      log('bridgeLog', 'Transfer registered: ' + rec.id, 'ok');
+      var rec = await solFindTransfer(sig, recipient);
+      if (rec) log('bridgeLog', 'Transfer registered: ' + rec.id, 'ok');
+      else log('bridgeLog', 'No transfer record found yet in history — the deposit was sent and registered server-side; the wUSDC check below is the confirmation.', 'warn');
       setBridgeStep('register', 'done', 'bridgeUsdcSolSteps');
 
       setBridgeStep('poll', 'active', 'bridgeUsdcSolSteps');
       var started = Date.now();
       var done = false;
-      while (!done && Date.now() - started < 60000) {
-        await new Promise(function (r) { setTimeout(r, 5000); });
-        try {
-          var s = await (await fetch(BRIDGE_API + '/transfers/' + rec.id)).json();
-          var st = s.outcome || s.status || s.claimState || 'pending';
-          log('bridgeLog', 'status: ' + st);
-          if (st === 'complete' || st === 'completed') { done = true; }
-          else if (st === 'failed') throw new Error('bridge failed on the orchestrator side — transfer ' + rec.id);
-        } catch (e) {
-          if (e.message && e.message.indexOf('bridge failed') === 0) throw e;
-          log('bridgeLog', 'poll error (retrying): ' + e.message, 'warn');
+      if (!rec) {
+        log('bridgeLog', 'Skipping transfer-status poll (no record id) — the wUSDC check below will tell whether it landed.', 'warn');
+      } else {
+        while (!done && Date.now() - started < 60000) {
+          await new Promise(function (r) { setTimeout(r, 5000); });
+          try {
+            var s = await (await fetch(BRIDGE_API + '/transfers/' + rec.id)).json();
+            var st = s.outcome || s.status || s.claimState || 'pending';
+            log('bridgeLog', 'status: ' + st);
+            if (st === 'complete' || st === 'completed') { done = true; }
+            else if (st === 'failed') throw new Error('bridge failed on the orchestrator side — transfer ' + rec.id);
+          } catch (e) {
+            if (e.message && e.message.indexOf('bridge failed') === 0) throw e;
+            log('bridgeLog', 'poll error (retrying): ' + e.message, 'warn');
+          }
         }
       }
       setBridgeStep('poll', 'done', 'bridgeUsdcSolSteps');
