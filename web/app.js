@@ -6,7 +6,7 @@
 (function () {
   'use strict';
 
-  var APP_VERSION = '20261202-wusdc-seeded'; // bump on every deploy; logged on each swap so the log proves which code ran
+  var APP_VERSION = '20261202-wsol-seeded'; // bump on every deploy; logged on each swap so the log proves which code ran
   var CFG = window.BULL_ABI;
   var ADDR = CFG.ADDRESSES;
   var ABI = CFG.ABI;
@@ -1259,7 +1259,9 @@
       }
       setBridgeStep('poll', 'done', 'bridgeSolSteps');
       if (done) log('bridgeLog', 'BRIDGE COMPLETE — ' + amountSol + ' SOL landed as wSOL on Hadrian.', 'ok');
-      else log('bridgeLog', 'Poll timed out after 60s — the transfer may still complete; the wrapper check below will tell whether it landed.', 'warn');
+      // (no rec: the poll was skipped, not timed out — the skip was already
+      // logged above; the wrapper check below decides.)
+      else if (rec) log('bridgeLog', 'Poll timed out after 60s — the transfer may still complete; the wrapper check below will tell whether it landed.', 'warn');
 
       // Wrapper diagnostic (the key Phase 2 input): which candidate
       // wrapper was actually credited with the bridged wSOL?
@@ -1300,7 +1302,17 @@
     } else if (found.length === 0) {
       log(logId, 'No wrapper shows a balance yet — the bridge may still be settling, or the wSOL landed on a different wrapper. Re-check in a minute (balances refresh on the swap card).', 'warn');
     } else {
-      log(logId, 'Multiple wrappers credited — unexpected; see the lines above.', 'warn');
+      // All 4 candidates wrap the same mint and share ONE underlying
+      // balance (verified 2 Dec 2026: after a 1 SOL bridge, balanceOf read
+      // 1.0 on all four) — identical balances are the expected case, not
+      // 4 separate credits. Only differing balances are unexpected.
+      var allSame = found.every(function (f) { return f.balance === found[0].balance; });
+      if (allSame) {
+        var poolW = found.find(function (f) { return f.address.toLowerCase() === '0x39f36444fcb79b3e691544aee2a832ebef54ca9f'; }) || found[0];
+        log(logId, 'All ' + found.length + ' wrappers show the same balance (' + ethers.formatUnits(found[0].balance, found[0].decimals) + ') — they share one underlying balance (known Rome behavior, not ' + found.length + ' separate credits). Pool uses ' + poolW.address + ' (' + poolW.symbol + ').', 'ok');
+        return [poolW];
+      }
+      log(logId, 'Multiple wrappers credited with DIFFERENT balances — unexpected; see the lines above.', 'warn');
     }
     return found;
   }
@@ -1447,7 +1459,9 @@
       }
       setBridgeStep('poll', 'done', 'bridgeUsdcSolSteps');
       if (done) log('bridgeLog', 'BRIDGE COMPLETE — ' + amountUsdc + ' USDC landed as wUSDC on Hadrian.', 'ok');
-      else log('bridgeLog', 'Poll timed out after 60s — the transfer may still complete; the wUSDC check below will tell whether it landed.', 'warn');
+      // (no rec: the poll was skipped, not timed out — the skip was already
+      // logged above; the wUSDC check below decides.)
+      else if (rec) log('bridgeLog', 'Poll timed out after 60s — the transfer may still complete; the wUSDC check below will tell whether it landed.', 'warn');
 
       // wUSDC diagnostic: the single wrapper (0xbce3...) — unlike wSOL
       // there is exactly one candidate, so this both confirms the landing
@@ -1704,11 +1718,12 @@
       }
     });
   }
-  // Pools deployed but with NO liquidity yet (USDT, tROME, wBTC, wSOL) —
+  // Pools deployed but with NO liquidity yet (USDT, tROME, wBTC) —
   // disable their options too, so nobody can quote/swap against an empty
   // pool. Remove a symbol from this list once its pool is seeded.
-  // wUSDC seeded 2 Dec 2026 (5 USDC + 5 wUSDC) — removed from this list.
-  ['USDT', 'tROME', 'wBTC', 'wSOL'].forEach(function (sym) {
+  // wUSDC seeded 2 Dec 2026 (5 USDC + 5 wUSDC) and wSOL seeded 2 Dec 2026
+  // (2 USDC + 0.02 wSOL) — both removed from this list.
+  ['USDT', 'tROME', 'wBTC'].forEach(function (sym) {
     ['payTokenSel', 'receiveTokenSel', 'lpPoolSel'].forEach(function (id) {
       var sel = $(id);
       for (var i = 0; i < sel.options.length; i++) {
