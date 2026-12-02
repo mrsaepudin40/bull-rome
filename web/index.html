@@ -324,7 +324,12 @@
           </ol>
         </div>
         <div id="bridgeFormSol" hidden>
-          <p class="sub">Move devnet SOL from your Solana wallet to Hadrian via the Rome Solana rail — it lands as wrapped SOL (wSOL) in ~3 seconds. Needs a connected Solana wallet (Phantom/Solflare on devnet).</p>
+          <p class="sub">Move devnet SOL or USDC from your Solana wallet to Hadrian via the Rome Solana rail — SOL lands as wrapped SOL (wSOL), USDC lands as wrapped USDC (wUSDC), both in ~3 seconds. Needs a connected Solana wallet (Phantom/Solflare on devnet).</p>
+          <div class="bridge-dir" role="tablist" aria-label="Solana asset">
+            <button type="button" id="bridgeSolAssetSol" class="active">SOL · devnet</button>
+            <button type="button" id="bridgeSolAssetUsdc">USDC · devnet</button>
+          </div>
+          <div id="bridgeSolAssetFormSol">
           <div class="pay-box">
             <label>You send</label>
             <div class="pay-row">
@@ -342,16 +347,44 @@
             </div>
             <div class="pay-meta"><span>Balance: <span id="bridgeSolHadrianBalance">—</span></span><span>ETA ~3s · 1:1 via Solana rail</span></div>
           </div>
+          </div>
+          <div id="bridgeSolAssetFormUsdc" hidden>
+          <div class="pay-box">
+            <label>You send</label>
+            <div class="pay-row">
+              <input id="bridgeUsdcSolAmount" type="number" min="0" step="0.01" value="5" placeholder="5">
+              <span class="token-sel-wrap"><span class="dot usdc">$</span><span>USDC · devnet</span></span>
+            </div>
+            <div class="pay-meta"><span>Balance: <span id="bridgeUsdcSolBalance">—</span></span><button id="bridgeUsdcSolMaxBtn" type="button">MAX</button></div>
+          </div>
+          <div class="flip-row"><span class="flip-arrow">↓</span></div>
+          <div class="pay-box">
+            <label>You receive on Hadrian</label>
+            <div class="pay-row">
+              <input id="bridgeUsdcSolReceive" type="text" readonly placeholder="0.0" style="color: var(--accent2);">
+              <span class="token-sel-wrap"><span class="dot usdc">◈</span><span>wUSDC</span></span>
+            </div>
+            <div class="pay-meta"><span>Balance: <span id="bridgeUsdcSolHadrianBalance">—</span></span><span>ETA ~3s · 1:1 via Solana rail</span></div>
+          </div>
+          </div>
           <label>Destination on Hadrian</label>
           <label class="radio-line"><input type="radio" name="bridgeSolDest" value="synthetic" checked> Trading wallet (synthetic) — <span class="mono" id="bridgeSolDestSynth">connect a Solana wallet first</span></label>
           <label class="radio-line"><input type="radio" name="bridgeSolDest" value="deployer"> Deployer (for pool seeding) — <span class="mono">0xb8dc…1219</span></label>
           <button id="bridgeSolBtn" class="btn-main">Bridge SOL to Hadrian</button>
+          <button id="bridgeUsdcSolBtn" class="btn-main" hidden>Bridge USDC to Hadrian</button>
           <ol class="steps" id="bridgeSolSteps" style="display:none; font-size: 0.9rem; margin: 8px 0 0; padding-left: 18px;">
             <li data-step="quote">Get quote</li>
             <li data-step="sign">Sign Solana transaction (5 instructions)</li>
             <li data-step="register">Register transfer</li>
             <li data-step="poll">Wait for settlement on Hadrian</li>
             <li data-step="wrapper">Identify wSOL wrapper</li>
+          </ol>
+          <ol class="steps" id="bridgeUsdcSolSteps" style="display:none; font-size: 0.9rem; margin: 8px 0 0; padding-left: 18px;">
+            <li data-step="quote">Get quote</li>
+            <li data-step="sign">Sign Solana transaction (2 instructions)</li>
+            <li data-step="register">Register transfer</li>
+            <li data-step="poll">Wait for settlement on Hadrian</li>
+            <li data-step="wrapper">Check wUSDC balance</li>
           </ol>
         </div>
         <div class="log" id="bridgeLog"></div>
