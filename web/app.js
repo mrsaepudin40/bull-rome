@@ -6,7 +6,7 @@
 (function () {
   'use strict';
 
-  var APP_VERSION = '20261202-v1-deposit'; // bump on every deploy; logged on each swap so the log proves which code ran
+  var APP_VERSION = '20261202-wusdc-seeded'; // bump on every deploy; logged on each swap so the log proves which code ran
   var CFG = window.BULL_ABI;
   var ADDR = CFG.ADDRESSES;
   var ABI = CFG.ABI;
@@ -1704,10 +1704,11 @@
       }
     });
   }
-  // Pools deployed but with NO liquidity yet (USDT, tROME, wBTC, wUSDC, wSOL) —
+  // Pools deployed but with NO liquidity yet (USDT, tROME, wBTC, wSOL) —
   // disable their options too, so nobody can quote/swap against an empty
   // pool. Remove a symbol from this list once its pool is seeded.
-  ['USDT', 'tROME', 'wBTC', 'wUSDC', 'wSOL'].forEach(function (sym) {
+  // wUSDC seeded 2 Dec 2026 (5 USDC + 5 wUSDC) — removed from this list.
+  ['USDT', 'tROME', 'wBTC', 'wSOL'].forEach(function (sym) {
     ['payTokenSel', 'receiveTokenSel', 'lpPoolSel'].forEach(function (id) {
       var sel = $(id);
       for (var i = 0; i < sel.options.length; i++) {
