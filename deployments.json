@@ -181,6 +181,19 @@
    "tokenDecimals": 6,
    "matchId": "285",
    "note": "SPL-wrapped USDC, a DIFFERENT token from native Hadrian USDC gas token. No liquidity seeded (deployer holds 0 wUSDC). Pool disabled in UI as '(no liquidity)' until seeded."
+  },
+  {
+   "address": "0xA1f467f18928a59e9dF4c4D2374fD53C9b51231b",
+   "block": 528489840,
+   "deployTx": "0x1dd11bb827df46642ed881d691b3796b412d7aac02ed9a53ee462402e4a65306",
+   "deployedAt": "2026-12-02",
+   "gasUsed": "21294501",
+   "name": "BullPool-WSOL",
+   "token": "0x39f36444fcb79b3e691544aee2a832ebef54ca9f",
+   "tokenSymbol": "wSOL",
+   "tokenDecimals": 9,
+   "note": "Real wSOL wrapper (symbol wSOL on-chain). Bridge API lists 4 wrappers under one wSOL entry; all 4 share the same underlying wSOL balance (balanceOf=1.0 on all 4 after Bos bridged 1 SOL 2 Des ~07:40 WIB). No liquidity seeded yet; needs Bos to bridge 0.02 SOL to Deployer, then seed 2 USDC + 0.02 wSOL.",
+   "matchId": "286"
   }
  ],
  "deployer": "0xb8dce4df4d857286dcf04a80c86b1a5e20c51219",

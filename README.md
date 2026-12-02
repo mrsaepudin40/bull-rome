@@ -2,7 +2,7 @@
 
 [![DEX live](https://img.shields.io/badge/DEX-live-10b981?logo=cloudflare&logoColor=white)](https://apps.bullrome.workers.dev)
 [![Rome Hadrian](https://img.shields.io/badge/Rome_Hadrian-Chain_200010-10b981)](https://explorer.hadrian.testnet.romeprotocol.xyz/)
-[![Contracts verified](https://img.shields.io/badge/contracts-14_verified-10b981)](https://explorer.hadrian.testnet.romeprotocol.xyz/)
+[![Contracts verified](https://img.shields.io/badge/contracts-15_verified-10b981)](https://explorer.hadrian.testnet.romeprotocol.xyz/)
 [![Solidity](https://img.shields.io/badge/Solidity-0.8.28_%2F_0.8.39-363636?logo=solidity&logoColor=white)](contracts/)
 [![Arena](https://img.shields.io/badge/Arena-Registered-10b981)](https://arena.mainnet.romeprotocol.xyz/apps/bull-rome)
 
