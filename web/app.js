@@ -6,7 +6,7 @@
 (function () {
   'use strict';
 
-  var APP_VERSION = '20261202-wsol-seeded'; // bump on every deploy; logged on each swap so the log proves which code ran
+  var APP_VERSION = '20261205-no-empty-pools'; // bump on every deploy; logged on each swap so the log proves which code ran
   var CFG = window.BULL_ABI;
   var ADDR = CFG.ADDRESSES;
   var ABI = CFG.ABI;
@@ -58,8 +58,11 @@
   // ---------- token registry (all pools are USDC-based) ----------
   // wETH is the real Rome wrapper (bridged via Wormhole); TSOL/TUSDC are
   // synthetic test tokens, clearly labeled, until real wSOL/wUSDC are bridged.
-  // USDT, tROME, wBTC, wUSDC, wSOL are real bridged wrappers (2 Dec 2026) — their
-  // pools are deployed but NOT seeded yet, so they show as "(no liquidity)".
+  // USDT, tROME, wBTC are real bridged wrappers (2 Dec 2026) — pools deployed
+  // but NOT seeded (no public token source), so their <option>s were removed
+  // from the swap + LP selects on 5 Dec 2026 (Bos). wUSDC + wSOL ARE seeded
+  // (5+5 and 2+0.02, 2 Dec 2026) and stay listed. TOKENS/pool/grant config
+  // below is untouched — re-adding a token is just its <option> in index.html.
   var TOKENS = {
     USDC:  { symbol: 'USDC',  address: null,            decimals: 18, pool: null,              dot: 'usdc',  dotChar: '$',  synthetic: false },
     BULL:  { symbol: 'BULL',  address: ADDR.BullToken,  decimals: 18, pool: ADDR.BullPool,     dot: 'bull',  dotChar: '🐂', synthetic: false },
@@ -1718,22 +1721,12 @@
       }
     });
   }
-  // Pools deployed but with NO liquidity yet (USDT, tROME, wBTC) —
-  // disable their options too, so nobody can quote/swap against an empty
-  // pool. Remove a symbol from this list once its pool is seeded.
-  // wUSDC seeded 2 Dec 2026 (5 USDC + 5 wUSDC) and wSOL seeded 2 Dec 2026
-  // (2 USDC + 0.02 wSOL) — both removed from this list.
-  ['USDT', 'tROME', 'wBTC'].forEach(function (sym) {
-    ['payTokenSel', 'receiveTokenSel', 'lpPoolSel'].forEach(function (id) {
-      var sel = $(id);
-      for (var i = 0; i < sel.options.length; i++) {
-        if (sel.options[i].value === sym) {
-          sel.options[i].disabled = true;
-          sel.options[i].textContent = sel.options[i].textContent + ' (no liquidity)';
-        }
-      }
-    });
-  });
+  // NOTE (5 Dec 2026, Bos): USDT / tROME / wBTC have no public token source
+  // and their pools sit at 0/0, so their <option>s were REMOVED from
+  // payTokenSel / receiveTokenSel / lpPoolSel in index.html instead of being
+  // shown disabled as "(no liquidity)". To re-list one: add its <option> back
+  // to those three selects — TOKENS, POOL_SYMS and the SPL grant config are
+  // untouched, so no other code change is needed.
   $('bridgeBtn').addEventListener('click', bridge);
   $('bridgeDirUsdc').addEventListener('click', function () { setBridgeDir('usdc'); });
   $('bridgeDirSol').addEventListener('click', function () { setBridgeDir('sol'); });
